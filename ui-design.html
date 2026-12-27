@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PortShift UI 设计稿 — macOS & Windows 跨平台显示器一键切换工具</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --sidebar: #f1f5f9;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --code-foreground: #0f172a;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #1e293b;
+      --accent: #dbeafe;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --content: #111827;
+        --card: #1e293b;
+        --sidebar: #0f172a;
+        --card-border: #334155;
+        --border: #334155;
+        --foreground: #f8fafc;
+        --muted-foreground: #94a3b8;
+        --code-foreground: #e2e8f0;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --secondary: #334155;
+        --secondary-foreground: #e2e8f0;
+        --accent: rgba(59, 130, 246, 0.18);
+        --success: #22c55e;
+        --warning: #f59e0b;
+        --error: #ef4444;
+      }
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .tab-btn[aria-selected="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .keycap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background-color: var(--secondary);
+      color: var(--secondary-foreground);
+      border: 1px solid var(--border);
+      box-shadow: 0 1px 0 var(--border);
+    }
+    .nav-item[data-active="true"] {
+      background-color: var(--accent);
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-hud {
+      animation: fadeSlide 0.2s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Top Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <path d="M8 21h8"></path>
+            <path d="M12 17v4"></path>
+            <path d="M8 10h8"></path>
+            <path d="M13 7l3 3-3 3"></path>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg font-semibold tracking-tight">PortShift UI 设计稿</h1>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">v1.0 可交互原型</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">macOS 菜单栏 & Windows 11 系统托盘 · 基于实测硬件 P275MV PLUS（0x0F / 0x10）建模</p>
+        </div>
+      </div>
+
+      <!-- View Switcher Tabs -->
+      <nav class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 sm:pb-0" role="tablist">
+        <button class="tab-btn text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] transition cursor-pointer" role="tab" aria-selected="true" data-view="popovers">
+          1. 双端托盘弹窗
+        </button>
+        <button class="tab-btn text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] transition cursor-pointer" role="tab" aria-selected="false" data-view="wizard">
+          2. 自动探测向导
+        </button>
+        <button class="tab-btn text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] transition cursor-pointer" role="tab" aria-selected="false" data-view="settings">
+          3. 主设置窗口
+        </button>
+        <button class="tab-btn text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] transition cursor-pointer" role="tab" aria-selected="false" data-view="specs">
+          4. 组件与规范
+        </button>
+      </nav>
+    </header>
+
+    <!-- Live Simulated HUD Toast Banner -->
+    <div id="hud-banner" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 animate-hud">
+      <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--card)] border border-[var(--primary)] shadow-lg">
+        <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
+        <div class="text-xs">
+          <div id="hud-title" class="font-semibold text-[var(--foreground)]"></div>
+          <div id="hud-sub" class="text-[var(--muted-foreground)] font-mono"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 1: macOS & Windows Dual Popover Comparison           -->
+    <!-- ========================================================= -->
+    <section id="view-popovers" class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 text-xs">
+        <div class="text-[var(--muted-foreground)]">
+          <strong class="text-[var(--foreground)]">交互提示：</strong>点击下方任意输入源卡片或快捷键按钮，可实时体验「切换状态 + 底部 HUD 浮层反馈」；拖动亮度条预览 DDC 调光。
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-[var(--muted-foreground)]">
+            <input id="toggle-unused" type="checkbox" class="accent-[var(--primary)]" />
+            显示未插线端口 (HDMI 1 / 2)
+          </label>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <!-- macOS Menu Bar Preview -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[var(--sidebar)] border-b border-[var(--border)] flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold">macOS 菜单栏弹窗</span>
+              <span class="text-[var(--muted-foreground)]">Apple Silicon · IOAVService</span>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] font-mono">320px 宽</span>
+          </div>
+
+          <!-- Simulated macOS Top Bar -->
+          <div class="p-4 sm:p-6 bg-[var(--content)] flex flex-col items-center">
+            <div class="w-full max-w-sm rounded-lg bg-[var(--sidebar)] border border-[var(--border)] px-3 py-1.5 flex items-center justify-between text-xs mb-2">
+              <div class="flex items-center gap-3 text-[var(--muted-foreground)]">
+                <span class="font-semibold text-[var(--foreground)]"></span>
+                <span>Finder</span>
+                <span>文件</span>
+              </div>
+              <div class="flex items-center gap-2.5">
+                <span class="px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">⇄ DP/C</span>
+                <span class="text-[var(--muted-foreground)]">23:45</span>
+              </div>
+            </div>
+
+            <!-- macOS Popover Card -->
+            <div class="w-full max-w-[320px] rounded-2xl bg-[var(--card)] border border-[var(--border)] shadow-xl p-3.5 space-y-3">
+              <!-- Monitor Header -->
+              <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--card-border)]">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-[var(--success)] shrink-0"></span>
+                    <span class="text-sm font-semibold truncate">P275MV PLUS</span>
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)] mt-0.5">4K · 144Hz · DDC/CI 正常</div>
+                </div>
+                <span class="text-xs px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] shrink-0">本机: Mac</span>
+              </div>
+
+              <!-- Input Source Cards -->
+              <div class="space-y-1.5" data-os="mac">
+                <button class="input-card w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer" data-os="mac" data-code="15" data-label="Mac (Type-C 一线通)" data-hex="0x0F">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-lg bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">C</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold truncate">Mac (Type-C 一线通)</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 15 · 当前</div>
+                    </div>
+                  </div>
+                  <span class="status-pill text-xs px-2 py-0.5 rounded-full font-medium shrink-0">当前</span>
+                </button>
+
+                <button class="input-card w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer" data-os="mac" data-code="16" data-label="Windows PC (DP)" data-hex="0x10">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-lg bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">DP</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold truncate">Windows PC (DP)</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 16 · 含 WOL</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <span class="keycap">⌃⌥S</span>
+                  </div>
+                </button>
+
+                <!-- Optional Hidden Ports -->
+                <button class="unused-port hidden input-card w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer opacity-75" data-os="mac" data-code="17" data-label="HDMI 1" data-hex="0x11">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-lg bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">H1</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium truncate">HDMI 1</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 17</div>
+                    </div>
+                  </div>
+                  <span class="text-xs text-[var(--muted-foreground)]">未命名</span>
+                </button>
+
+                <button class="unused-port hidden input-card w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer opacity-75" data-os="mac" data-code="18" data-label="HDMI 2" data-hex="0x12">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-lg bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">H2</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium truncate">HDMI 2</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 18</div>
+                    </div>
+                  </div>
+                  <span class="text-xs text-[var(--muted-foreground)]">未命名</span>
+                </button>
+              </div>
+
+              <!-- Brightness Quick Slider -->
+              <div class="pt-2 border-t border-[var(--card-border)] space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-[var(--muted-foreground)]">硬件亮度 (VCP 0x10)</span>
+                  <span id="mac-bright-val" class="font-mono tabular-nums">45%</span>
+                </div>
+                <input id="mac-bright" type="range" min="0" max="100" value="45" class="w-full accent-[var(--primary)] cursor-pointer" />
+              </div>
+
+              <!-- Footer Actions -->
+              <div class="pt-2 border-t border-[var(--card-border)] flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+                <button class="hover:text-[var(--foreground)] transition cursor-pointer" onclick="showHud('已刷新显示器', 'm1ddc probe → P275MV PLUS (OK)')">↻ 重新探测</button>
+                <div class="flex items-center gap-3">
+                  <button class="hover:text-[var(--foreground)] transition cursor-pointer" onclick="switchView('settings')">设置…</button>
+                  <button class="hover:text-[var(--foreground)] transition cursor-pointer" onclick="showHud('PortShift', '退出后台驻留')">退出</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Windows 11 System Tray Flyout Preview -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[var(--sidebar)] border-b border-[var(--border)] flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold">Windows 11 系统托盘弹窗</span>
+              <span class="text-[var(--muted-foreground)]">Win32 · Dxva2.dll</span>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] font-mono">320px 宽</span>
+          </div>
+
+          <div class="p-4 sm:p-6 bg-[var(--content)] flex flex-col items-center">
+            <!-- Windows Popover Card -->
+            <div class="w-full max-w-[320px] rounded-xl bg-[var(--card)] border border-[var(--border)] shadow-xl p-3.5 space-y-3 mb-2">
+              <!-- Monitor Header -->
+              <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--card-border)]">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-[var(--success)] shrink-0"></span>
+                    <span class="text-sm font-semibold truncate">P275MV PLUS</span>
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)] mt-0.5">4K · 160Hz · Dxva2 就绪</div>
+                </div>
+                <span class="text-xs px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] shrink-0">本机: Win</span>
+              </div>
+
+              <!-- Input Source Cards -->
+              <div class="space-y-1.5" data-os="win">
+                <button class="input-card w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2 cursor-pointer" data-os="win" data-code="15" data-label="Mac (Type-C 一线通)" data-hex="0x0F">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-md bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">C</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold truncate">Mac (Type-C 一线通)</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 15 · 一键切回</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <span class="keycap">Ctrl+Alt+S</span>
+                  </div>
+                </button>
+
+                <button class="input-card w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2 cursor-pointer" data-os="win" data-code="16" data-label="Windows PC (DP)" data-hex="0x10">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-md bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">DP</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold truncate">Windows PC (DP)</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 16 · 当前</div>
+                    </div>
+                  </div>
+                  <span class="status-pill text-xs px-2 py-0.5 rounded-full font-medium shrink-0">当前</span>
+                </button>
+
+                <button class="unused-port hidden input-card w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2 cursor-pointer opacity-75" data-os="win" data-code="17" data-label="HDMI 1" data-hex="0x11">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-md bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">H1</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium truncate">HDMI 1</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 17</div>
+                    </div>
+                  </div>
+                  <span class="text-xs text-[var(--muted-foreground)]">未命名</span>
+                </button>
+
+                <button class="unused-port hidden input-card w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2 cursor-pointer opacity-75" data-os="win" data-code="18" data-label="HDMI 2" data-hex="0x12">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-md bg-[var(--secondary)] flex items-center justify-center shrink-0 text-xs font-mono">H2</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium truncate">HDMI 2</div>
+                      <div class="text-xs text-[var(--muted-foreground)] font-mono">VCP 0x60 → 18</div>
+                    </div>
+                  </div>
+                  <span class="text-xs text-[var(--muted-foreground)]">未命名</span>
+                </button>
+              </div>
+
+              <!-- Brightness Quick Slider -->
+              <div class="pt-2 border-t border-[var(--card-border)] space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-[var(--muted-foreground)]">硬件亮度 (VCP 0x10)</span>
+                  <span id="win-bright-val" class="font-mono tabular-nums">60%</span>
+                </div>
+                <input id="win-bright" type="range" min="0" max="100" value="60" class="w-full accent-[var(--primary)] cursor-pointer" />
+              </div>
+
+              <!-- Footer Actions -->
+              <div class="pt-2 border-t border-[var(--card-border)] flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+                <span class="inline-flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[var(--success)]"></span>
+                  已启用管理员热键
+                </span>
+                <button class="hover:text-[var(--foreground)] transition cursor-pointer" onclick="switchView('settings')">⚙ 设置</button>
+              </div>
+            </div>
+
+            <!-- Simulated Windows 11 Taskbar -->
+            <div class="w-full max-w-sm rounded-lg bg-[var(--sidebar)] border border-[var(--border)] px-3 py-1.5 flex items-center justify-between text-xs">
+              <div class="flex items-center gap-2 text-[var(--muted-foreground)]">
+                <span class="font-semibold text-[var(--foreground)]">⊞</span>
+                <span>搜索</span>
+              </div>
+              <div class="flex items-center gap-2.5">
+                <span class="px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">⇄</span>
+                <span class="text-[var(--muted-foreground)]">中 · 23:45</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 2: 3-Step Auto-Discovery Onboarding Wizard           -->
+    <!-- ========================================================= -->
+    <section id="view-wizard" class="hidden space-y-5">
+      <div class="max-w-2xl mx-auto bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-lg overflow-hidden">
+        <!-- Window Titlebar -->
+        <div class="px-5 py-3.5 bg-[var(--sidebar)] border-b border-[var(--border)] flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-[var(--error)] opacity-70"></span>
+            <span class="w-3 h-3 rounded-full bg-[var(--warning)] opacity-70"></span>
+            <span class="w-3 h-3 rounded-full bg-[var(--success)] opacity-70"></span>
+            <span class="text-xs font-semibold ml-2">PortShift 首次配置向导</span>
+          </div>
+          <span id="wizard-step-label" class="text-xs text-[var(--muted-foreground)] font-mono">步骤 1 / 3</span>
+        </div>
+
+        <!-- Stepper Progress -->
+        <div class="px-6 pt-5 pb-3 border-b border-[var(--card-border)] grid grid-cols-3 gap-2 text-xs">
+          <button onclick="setWizardStep(1)" class="wiz-indicator text-left p-2 rounded-lg border transition cursor-pointer" data-step="1">
+            <div class="font-semibold">1. 权限与连通性</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">自检 DDC/CI 链路</div>
+          </button>
+          <button onclick="setWizardStep(2)" class="wiz-indicator text-left p-2 rounded-lg border transition cursor-pointer" data-step="2">
+            <div class="font-semibold">2. 自动探测接口</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">读取 0x60 固件码</div>
+          </button>
+          <button onclick="setWizardStep(3)" class="wiz-indicator text-left p-2 rounded-lg border transition cursor-pointer" data-step="3">
+            <div class="font-semibold">3. 绑定双端热键</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">一键导出同步配置</div>
+          </button>
+        </div>
+
+        <!-- Step 1 Content -->
+        <div id="wiz-1" class="p-6 space-y-4">
+          <div>
+            <h2 class="text-base font-semibold">正在检查本机权限与显示器 DDC/CI 通信</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">无需手动查 VCP 编码，PortShift 会自动验证与外接显示器的通信链路。</p>
+          </div>
+          <div class="space-y-2.5 text-xs">
+            <div class="flex items-center justify-between p-3 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="flex items-center gap-2.5">
+                <span class="w-5 h-5 rounded-full bg-[var(--success)] text-[var(--primary-foreground)] flex items-center justify-center font-bold">✓</span>
+                <div>
+                  <div class="font-semibold">已检测到外接显示器：P275MV PLUS</div>
+                  <div class="text-[var(--muted-foreground)]">UUID: 3EB55E52 · 跳过内置显示节点</div>
+                </div>
+              </div>
+              <span class="text-[var(--success)] font-medium">已连接</span>
+            </div>
+
+            <div class="flex items-center justify-between p-3 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="flex items-center gap-2.5">
+                <span class="w-5 h-5 rounded-full bg-[var(--success)] text-[var(--primary-foreground)] flex items-center justify-center font-bold">✓</span>
+                <div>
+                  <div class="font-semibold">DDC/CI 双向读写测试通过</div>
+                  <div class="text-[var(--muted-foreground)]">响应耗时 94ms · 固件支持 MCCS v2.1</div>
+                </div>
+              </div>
+              <span class="text-[var(--success)] font-medium">正常</span>
+            </div>
+
+            <div class="flex items-center justify-between p-3 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="flex items-center gap-2.5">
+                <span class="w-5 h-5 rounded-full bg-[var(--warning)] text-[var(--primary-foreground)] flex items-center justify-center font-bold">!</span>
+                <div>
+                  <div class="font-semibold">macOS 辅助功能权限（用于全局快捷键）</div>
+                  <div class="text-[var(--muted-foreground)]">授予后可在任意全屏应用中盲切屏幕</div>
+                </div>
+              </div>
+              <button onclick="showHud('正在打开系统设置', '隐私与安全性 → 辅助功能')" class="px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">去授权</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2 Content -->
+        <div id="wiz-2" class="hidden p-6 space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-semibold">已自动解析 P275MV PLUS 的 4 个输入源</h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">固件原始返回：<code class="font-mono px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--code-foreground)]">60(11 12 0F 10)</code>，当前激活端口已自动标为本机。</p>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[var(--content)] border border-[var(--primary)]">
+              <div class="col-span-2 font-mono font-semibold">15 (0x0F)</div>
+              <div class="col-span-5">
+                <input type="text" value="Mac (Type-C 一线通)" class="w-full px-2 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] text-xs" />
+              </div>
+              <div class="col-span-3">
+                <span class="px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)]">✓ 本机当前</span>
+              </div>
+              <div class="col-span-2 text-right">
+                <input type="checkbox" checked class="accent-[var(--primary)]" title="在托盘显示" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="col-span-2 font-mono font-semibold">16 (0x10)</div>
+              <div class="col-span-5">
+                <input type="text" value="Windows PC (DP)" class="w-full px-2 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] text-xs" />
+              </div>
+              <div class="col-span-3">
+                <button onclick="showHud('试切测试', '发送 VCP 0x60 = 16 (若黑屏10秒未确认将自动回滚)')" class="px-2 py-0.5 rounded-md bg-[var(--secondary)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">试切验证</button>
+              </div>
+              <div class="col-span-2 text-right">
+                <input type="checkbox" checked class="accent-[var(--primary)]" title="在托盘显示" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] opacity-70">
+              <div class="col-span-2 font-mono">17 (0x11)</div>
+              <div class="col-span-5">
+                <input type="text" value="HDMI 1" class="w-full px-2 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] text-xs" />
+              </div>
+              <div class="col-span-3 text-[var(--muted-foreground)]">已隐藏</div>
+              <div class="col-span-2 text-right">
+                <input type="checkbox" class="accent-[var(--primary)]" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] opacity-70">
+              <div class="col-span-2 font-mono">18 (0x12)</div>
+              <div class="col-span-5">
+                <input type="text" value="HDMI 2" class="w-full px-2 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] text-xs" />
+              </div>
+              <div class="col-span-3 text-[var(--muted-foreground)]">已隐藏</div>
+              <div class="col-span-2 text-right">
+                <input type="checkbox" class="accent-[var(--primary)]" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3 Content -->
+        <div id="wiz-3" class="hidden p-6 space-y-4">
+          <div>
+            <h2 class="text-base font-semibold">设定“双端对称”一键盲切快捷键</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">在 Mac 按下切往 Windows，在 Windows 按同一组键切回 Mac。</p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-semibold">主切换快捷键（切往对端主机）</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">本机触发 → 切换至 <strong class="text-[var(--foreground)]">Windows PC (16)</strong></div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="keycap">⌃ Control</span>
+                <span>+</span>
+                <span class="keycap">⌥ Option</span>
+                <span>+</span>
+                <span class="keycap">S</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold">自动生成的对端（Windows）对称配置</span>
+              <button onclick="showHud('已复制对端配置', '在 Windows 端点击“粘贴导入”即可一键对齐')" class="px-2.5 py-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">复制 config.toml</button>
+            </div>
+            <pre class="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-mono text-[var(--code-foreground)] overflow-x-auto leading-relaxed">[hotkey]
+switch_target = "Ctrl+Alt+S"
+target_input = 15  # 切回 Mac (Type-C)
+[display]
+model = "P275MV PLUS"
+read_wait_ms = 120
+retry_count = 3</pre>
+          </div>
+        </div>
+
+        <!-- Wizard Footer -->
+        <div class="px-6 py-3.5 bg-[var(--sidebar)] border-t border-[var(--border)] flex items-center justify-between text-xs">
+          <button id="wiz-prev" onclick="moveWizard(-1)" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">上一步</button>
+          <button id="wiz-next" onclick="moveWizard(1)" class="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">下一步</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 3: Full Desktop Settings Window                      -->
+    <!-- ========================================================= -->
+    <section id="view-settings" class="hidden">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-lg overflow-hidden">
+        <!-- Titlebar -->
+        <div class="px-4 py-3 bg-[var(--sidebar)] border-b border-[var(--border)] flex items-center justify-between text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-[var(--error)] opacity-70"></span>
+            <span class="w-3 h-3 rounded-full bg-[var(--warning)] opacity-70"></span>
+            <span class="w-3 h-3 rounded-full bg-[var(--success)] opacity-70"></span>
+            <span class="font-semibold ml-2">PortShift 设置</span>
+          </div>
+          <span class="text-[var(--muted-foreground)] font-mono">v1.0.0 · 内存 14.2 MB</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 min-h-[420px]">
+          <!-- Left Sidebar -->
+          <aside class="md:col-span-3 bg-[var(--sidebar)] border-b md:border-b-0 md:border-r border-[var(--border)] p-3 flex md:flex-col gap-1 overflow-x-auto whitespace-nowrap text-xs">
+            <button class="nav-item text-left px-3 py-2 rounded-lg transition cursor-pointer" data-active="true" data-stab="displays">显示器与端口</button>
+            <button class="nav-item text-left px-3 py-2 rounded-lg transition cursor-pointer" data-active="false" data-stab="hotkeys">全局快捷键</button>
+            <button class="nav-item text-left px-3 py-2 rounded-lg transition cursor-pointer" data-active="false" data-stab="ddc">DDC/CI 稳定性</button>
+            <button class="nav-item text-left px-3 py-2 rounded-lg transition cursor-pointer" data-active="false" data-stab="wol">局域网唤醒 (WOL)</button>
+          </aside>
+
+          <!-- Right Content -->
+          <div class="md:col-span-9 p-5 sm:p-6 space-y-5 text-xs">
+            <!-- Subtab: Displays -->
+            <div id="stab-displays" class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-semibold">显示器与端口映射</h3>
+                  <p class="text-[var(--muted-foreground)] mt-0.5">管理每个显示器的端口别名、显示状态与目标角色。</p>
+                </div>
+                <button onclick="switchView('wizard')" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">重新运行探测向导</button>
+              </div>
+
+              <div class="rounded-xl border border-[var(--border)] overflow-hidden">
+                <div class="px-4 py-2.5 bg-[var(--content)] border-b border-[var(--border)] flex items-center justify-between">
+                  <span class="font-semibold">显示器 #1 · P275MV PLUS</span>
+                  <span class="font-mono text-[var(--muted-foreground)]">MCCS 2.1 · 60(11 12 0F 10)</span>
+                </div>
+                <div class="divide-y divide-[var(--card-border)]">
+                  <div class="px-4 py-2.5 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3">
+                      <span class="font-mono w-14 text-[var(--muted-foreground)]">15 (0x0F)</span>
+                      <span class="font-medium">Mac (Type-C 一线通)</span>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--foreground)]">本机接口</span>
+                  </div>
+                  <div class="px-4 py-2.5 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3">
+                      <span class="font-mono w-14 text-[var(--muted-foreground)]">16 (0x10)</span>
+                      <span class="font-medium">Windows PC (DP)</span>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)]">默认盲切目标</span>
+                  </div>
+                  <div class="px-4 py-2.5 flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
+                    <div class="flex items-center gap-3">
+                      <span class="font-mono w-14">17 (0x11)</span>
+                      <span>HDMI 1</span>
+                    </div>
+                    <span>托盘中隐藏</span>
+                  </div>
+                  <div class="px-4 py-2.5 flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
+                    <div class="flex items-center gap-3">
+                      <span class="font-mono w-14">18 (0x12)</span>
+                      <span>HDMI 2</span>
+                    </div>
+                    <span>托盘中隐藏</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab: Hotkeys -->
+            <div id="stab-hotkeys" class="hidden space-y-4">
+              <div>
+                <h3 class="text-sm font-semibold">全局快捷键</h3>
+                <p class="text-[var(--muted-foreground)] mt-0.5">支持对称盲切与单接口直达，可在任意全屏应用中触发。</p>
+              </div>
+              <div class="space-y-2.5">
+                <div class="p-3.5 rounded-xl bg-[var(--content)] border border-[var(--border)] flex items-center justify-between gap-3">
+                  <div>
+                    <div class="font-semibold">一键切往对端主机（推荐）</div>
+                    <div class="text-[var(--muted-foreground)] mt-0.5">当前本机触发时直接切至 Windows PC (16)</div>
+                  </div>
+                  <span class="keycap">⌃⌥S</span>
+                </div>
+                <div class="p-3.5 rounded-xl bg-[var(--content)] border border-[var(--border)] flex items-center justify-between gap-3">
+                  <div>
+                    <div class="font-semibold">直达接口 1 · Mac (15)</div>
+                    <div class="text-[var(--muted-foreground)] mt-0.5">可选单向直达热键</div>
+                  </div>
+                  <span class="keycap">⌃⌥1</span>
+                </div>
+                <div class="p-3.5 rounded-xl bg-[var(--content)] border border-[var(--border)] flex items-center justify-between gap-3">
+                  <div>
+                    <div class="font-semibold">直达接口 2 · Windows PC (16)</div>
+                    <div class="text-[var(--muted-foreground)] mt-0.5">可选单向直达热键</div>
+                  </div>
+                  <span class="keycap">⌃⌥2</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab: DDC Stability -->
+            <div id="stab-ddc" class="hidden space-y-4">
+              <div>
+                <h3 class="text-sm font-semibold">DDC/CI 通信与稳定性</h3>
+                <p class="text-[var(--muted-foreground)] mt-0.5">针对 MiniLED、高刷屏及 HDR 场景优化 I2C 通信可靠性。</p>
+              </div>
+              <div class="p-4 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-4">
+                <div class="space-y-1.5">
+                  <div class="flex justify-between">
+                    <span class="font-medium">DDC 读取等待延迟 (read_wait_ms)</span>
+                    <span id="read-wait-val" class="font-mono">120 ms</span>
+                  </div>
+                  <input id="read-wait-slider" type="range" min="40" max="300" step="10" value="120" class="w-full accent-[var(--primary)]" />
+                  <p class="text-[var(--muted-foreground)]">M4 外接部分高刷显示器建议 100–200ms，过低可能导致读回超时。</p>
+                </div>
+                <div class="flex items-center justify-between pt-3 border-t border-[var(--card-border)]">
+                  <div>
+                    <div class="font-medium">写入失败自动重试次数</div>
+                    <div class="text-[var(--muted-foreground)]">解决开启 HDR 或刚唤醒时偶发丢包</div>
+                  </div>
+                  <select class="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs">
+                    <option>2 次</option>
+                    <option selected>3 次（推荐）</option>
+                    <option>5 次</option>
+                  </select>
+                </div>
+                <div class="flex items-center justify-between pt-3 border-t border-[var(--card-border)]">
+                  <div>
+                    <div class="font-medium">切屏后显示轻量 HUD 浮层</div>
+                    <div class="text-[var(--muted-foreground)]">确认指令已发出，1 秒后自动消失</div>
+                  </div>
+                  <input type="checkbox" checked class="accent-[var(--primary)]" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab: WOL -->
+            <div id="stab-wol" class="hidden space-y-4">
+              <div>
+                <h3 class="text-sm font-semibold">局域网唤醒（Wake-on-LAN）联动</h3>
+                <p class="text-[var(--muted-foreground)] mt-0.5">当目标主机处于休眠待机状态时，切屏前自动唤醒，避免切过去无信号黑屏。</p>
+              </div>
+              <div class="p-4 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-3.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-semibold">切往「Windows PC (16)」时自动唤醒</span>
+                  <input type="checkbox" checked class="accent-[var(--primary)]" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                  <label class="space-y-1">
+                    <span class="text-[var(--muted-foreground)] block">目标主机 MAC 地址</span>
+                    <input type="text" value="A0:AD:9F:C7:0B:17" class="w-full px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-mono text-xs" />
+                  </label>
+                  <label class="space-y-1">
+                    <span class="text-[var(--muted-foreground)] block">唤醒后延迟切屏时间</span>
+                    <select class="w-full px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs">
+                      <option>立即切屏 (0s)</option>
+                      <option selected>延迟 2 秒（推荐）</option>
+                      <option>延迟 4 秒</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="pt-2">
+                  <button onclick="showHud('WOL 测试魔术包已发送', '目标 MAC: A0:AD:9F:C7:0B:17 → UDP 9')" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">发送测试唤醒包</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 4: Design Specs & Platform Adaptation                -->
+    <!-- ========================================================= -->
+    <section id="view-specs" class="hidden space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+        <!-- Status States -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3.5">
+          <h3 class="text-sm font-semibold">状态与反馈组件规范</h3>
+          <div class="space-y-2.5">
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] flex items-center justify-between">
+              <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>DDC/CI 通信正常</span>
+              <span class="font-mono text-[var(--muted-foreground)]">94ms · ACK</span>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] flex items-center justify-between">
+              <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)]"></span>HDR 开启 · 正在重试 (2/3)</span>
+              <span class="font-mono text-[var(--muted-foreground)]">retry_ms=80</span>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] flex items-center justify-between">
+              <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-[var(--error)]"></span>DDC 不可达（请检查 OSD 开关/线材）</span>
+              <span class="font-mono text-[var(--muted-foreground)]">I2C ERR</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Platform Adaptation Table -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3.5">
+          <h3 class="text-sm font-semibold">双端视觉与交互适配对照</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <th class="py-2 pr-3 font-medium">维度</th>
+                  <th class="py-2 pr-3 font-medium">macOS</th>
+                  <th class="py-2 font-medium">Windows 11</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--card-border)]">
+                <tr>
+                  <td class="py-2 pr-3 text-[var(--muted-foreground)]">弹窗位置</td>
+                  <td class="py-2 pr-3">顶部菜单栏下方（16px 圆角）</td>
+                  <td class="py-2">右下角托盘上方（12px 圆角）</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 text-[var(--muted-foreground)]">修饰键展示</td>
+                  <td class="py-2 pr-3 font-mono">⌃ ⌥ ⇧ ⌘</td>
+                  <td class="py-2 font-mono">Ctrl Alt Shift Win</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 text-[var(--muted-foreground)]">图标风格</td>
+                  <td class="py-2 pr-3">单色 Template 图标（随壁纸反色）</td>
+                  <td class="py-2">随任务栏浅色/深色自动切换</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 text-[var(--muted-foreground)]">配置路径</td>
+                  <td class="py-2 pr-3 font-mono">~/.config/portshift/</td>
+                  <td class="py-2 font-mono">%APPDATA%\PortShift\</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Top view switching
+    const views = ['popovers', 'wizard', 'settings', 'specs'];
+    function switchView(target) {
+      views.forEach(v => {
+        document.getElementById('view-' + v).classList.toggle('hidden', v !== target);
+      });
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.setAttribute('aria-selected', btn.dataset.view === target ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    // HUD Toast helper
+    let hudTimer = null;
+    function showHud(title, sub) {
+      const el = document.getElementById('hud-banner');
+      document.getElementById('hud-title').textContent = title;
+      document.getElementById('hud-sub').textContent = sub;
+      el.classList.remove('hidden');
+      clearTimeout(hudTimer);
+      hudTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    // Popover active state management
+    const activePort = { mac: '15', win: '16' };
+    function renderCards() {
+      document.querySelectorAll('.input-card').forEach(card => {
+        const os = card.dataset.os;
+        const isActive = activePort[os] === card.dataset.code;
+        card.style.borderColor = isActive ? 'var(--primary)' : 'var(--border)';
+        card.style.backgroundColor = isActive ? 'var(--accent)' : 'var(--content)';
+        const pill = card.querySelector('.status-pill');
+        if (pill) {
+          pill.style.backgroundColor = isActive ? 'var(--primary)' : 'var(--secondary)';
+          pill.style.color = isActive ? 'var(--primary-foreground)' : 'var(--secondary-foreground)';
+          pill.textContent = isActive ? '当前' : '切换';
+        }
+      });
+    }
+    renderCards();
+
+    document.querySelectorAll('.input-card').forEach(card => {
+      card.addEventListener('click', () => {
+        const os = card.dataset.os;
+        const code = card.dataset.code;
+        const hex = card.dataset.hex;
+        const label = card.dataset.label;
+        activePort[os] = code;
+        renderCards();
+        const prefix = os === 'mac' ? 'IOAVServiceWriteI2C' : 'Dxva2 SetVCPFeature';
+        showHud(`正在切换至 ${label}`, `${prefix} → VCP 0x60 = ${code} (${hex})`);
+      });
+    });
+
+    // Toggle unused ports
+    document.getElementById('toggle-unused').addEventListener('change', (e) => {
+      document.querySelectorAll('.unused-port').forEach(el => {
+        el.classList.toggle('hidden', !e.target.checked);
+      });
+    });
+
+    // Brightness sliders
+    document.getElementById('mac-bright').addEventListener('input', (e) => {
+      document.getElementById('mac-bright-val').textContent = e.target.value + '%';
+    });
+    document.getElementById('win-bright').addEventListener('input', (e) => {
+      document.getElementById('win-bright-val').textContent = e.target.value + '%';
+    });
+
+    // Wizard navigation
+    let wizStep = 1;
+    function setWizardStep(step) {
+      wizStep = Math.max(1, Math.min(3, step));
+      [1, 2, 3].forEach(i => {
+        document.getElementById('wiz-' + i).classList.toggle('hidden', i !== wizStep);
+      });
+      document.getElementById('wizard-step-label').textContent = `步骤 ${wizStep} / 3`;
+      document.querySelectorAll('.wiz-indicator').forEach(ind => {
+        const s = Number(ind.dataset.step);
+        ind.style.borderColor = s === wizStep ? 'var(--primary)' : 'var(--border)';
+        ind.style.backgroundColor = s === wizStep ? 'var(--accent)' : 'transparent';
+      });
+      document.getElementById('wiz-prev').style.visibility = wizStep === 1 ? 'hidden' : 'visible';
+      document.getElementById('wiz-next').textContent = wizStep === 3 ? '完成配置' : '下一步';
+    }
+    function moveWizard(delta) {
+      if (wizStep === 3 && delta > 0) {
+        showHud('配置完成', 'PortShift 已驻留菜单栏，按 ⌃⌥S 即可盲切');
+        switchView('popovers');
+        return;
+      }
+      setWizardStep(wizStep + delta);
+    }
+    setWizardStep(1);
+
+    // Settings sidebar tabs
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.stab;
+        document.querySelectorAll('.nav-item').forEach(b => b.dataset.active = (b === btn ? 'true' : 'false'));
+        ['displays', 'hotkeys', 'ddc', 'wol'].forEach(t => {
+          document.getElementById('stab-' + t).classList.toggle('hidden', t !== target);
+        });
+      });
+    });
+
+    document.getElementById('read-wait-slider').addEventListener('input', (e) => {
+      document.getElementById('read-wait-val').textContent = e.target.value + ' ms';
+    });
+  </script>
+</body>
+</html>
