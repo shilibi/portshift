@@ -2,7 +2,11 @@
 
 **macOS (Apple Silicon) & Windows 跨平台 DDC/CI 显示器输入源一键切换工具**
 
+[简体中文](./README.md) | [English](./README.en.md)
+
 PortShift 让共用同一台高刷外接显示器（如「Mac Type-C 一线通 + Windows DP + USB-B 上行」）的双主机用户，只需在两台电脑上按下**同一组全局快捷键**即可同步切换画面与显示器内置 USB Hub/KVM 外设，无需记忆 VCP 编码、无需购买硬件 KVM。
+
+> 最新预编译安装包（macOS Apple Silicon `.dmg` / Windows `.exe` & `.msi` / 独立 CLI）可直接前往 [GitHub Releases](https://github.com/shilibi/portshift/releases/latest) 下载。
 
 ---
 
