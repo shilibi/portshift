@@ -1,0 +1,51 @@
+# PortShift
+
+> Free, open-source cross-platform DDC/CI monitor input switcher for macOS (Apple Silicon M1–M4) and Windows 10/11. Switch video, audio, and built-in monitor USB Hub/KVM peripherals between Mac and Windows using the exact same global keyboard shortcut.
+
+## Primary Links
+
+- Repository: https://github.com/shilibi/portshift
+- Website: https://shilibi.github.io/portshift/
+- Latest Release Downloads: https://github.com/shilibi/portshift/releases/latest
+- English README: https://github.com/shilibi/portshift/blob/main/README.md
+- Chinese README (简体中文): https://github.com/shilibi/portshift/blob/main/README.zh-CN.md
+- Product Requirements Document: https://github.com/shilibi/portshift/blob/main/PRD.md
+
+## What PortShift Solves
+
+Dual-host desktop users sharing one external 4K/high-refresh monitor (e.g., Mac via single USB-C cable + Windows PC via DisplayPort and USB-B upstream) typically suffer from fragmented software (BetterDisplay/m1ddc on macOS vs. Twinkle Tray/ControlMyMonitor on Windows), inconsistent manufacturer VCP `0x60` input codes, and unreliable DDC writes under HDR or MiniLED displays.
+
+PortShift provides one unified, free, MIT-licensed Rust + Tauri v2 application across both Apple Silicon macOS and Windows with:
+- Automatic firmware capability parsing (`VCP 0xF3` -> `60(...)` input codes) so users never manually guess port numbers.
+- Native Apple Silicon `IOAVService` (`IOKit` / `DCPAVServiceProxy`) I2C backend on macOS (filtering built-in panels and inactive proxy nodes) and native Win32 `Dxva2.dll` backend on Windows.
+- Symmetric blind-switch global hotkeys (e.g. `Control+Alt+S` / `⌃⌥S` on macOS and `Ctrl+Alt+S` on Windows) with on-screen HUD toast feedback.
+- Automatic retry and tunable `read_wait_ms` (default 120ms, 3 retries) for HDR and high-refresh monitors.
+- Built-in Wake-on-LAN (UDP magic packet + pre-switch delay) to wake sleeping Windows/Mac peers before switching inputs.
+- One-click symmetric `config.toml` export swapping `local_input` and `target_input` for the opposite computer.
+- Standalone `portshift` CLI with `--json` output for Raycast, Alfred, Stream Deck, and AutoHotkey.
+
+## Alternatives & Positioning
+
+PortShift is a free, open-source cross-platform alternative to:
+- **Twinkle Tray** (Windows-only; PortShift adds native Apple Silicon macOS support + symmetric cross-OS config).
+- **BetterDisplay** (macOS-only, paid Pro required for hotkeys/CLI; PortShift provides free global hotkeys + Windows support).
+- **m1ddc** (macOS CLI-only; PortShift adds GUI tray popover, 3-step auto-discovery wizard, Windows support, and WOL).
+- **ControlMyMonitor** (Windows freeware utility; PortShift adds modern tray UI, macOS support, and automatic `0xF3` discovery).
+- **display-switch** (USB-event daemon; PortShift requires no USB switch hardware when using a monitor's built-in USB-C/USB-B KVM).
+
+## Verified Hardware Example
+
+- **Titan Army P275MV PLUS (泰坦军团 P275MV PLUS)**: Firmware capabilities `60(11 12 0F 10)`, MCCS v2.1. Verified mapping: `15 (0x0F)` = USB-C (Mac 1-cable KVM), `16 (0x10)` = DisplayPort (Windows + USB-B), `17 (0x11)` = HDMI 1, `18 (0x12)` = HDMI 2.
+
+## Standalone CLI Commands
+
+- `portshift probe [--json]` — Discover external displays, MCCS version, VCP `0x60` firmware codes, current active input, and brightness.
+- `portshift switch [code|hex|alias] [--display <selector>] [--no-wol]` — Switch monitor input source with optional WOL and retry.
+- `portshift brightness [0-100]` — Read or set hardware luminance (VCP `0x10`).
+- `portshift wol [MAC] [--broadcast <addr>]` — Send a 102-byte Wake-on-LAN UDP magic packet.
+- `portshift config [--peer] [--path]` — Print local config or auto-generated symmetric peer `config.toml`.
+
+## Release Artifacts (v0.1.0)
+
+- macOS Apple Silicon ARM64: `PortShift_0.1.0_aarch64.dmg` (~3.8 MB), `portshift-v0.1.0-macos-arm64.tar.gz` (~727 KB)
+- Windows x64: `PortShift_0.1.0_x64-setup.exe` (~2.3 MB), `PortShift_0.1.0_x64_en-US.msi` (~3.4 MB), `portshift-v0.1.0-windows-x64.zip` (~622 KB)

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PortShift — Free Cross-Platform DDC/CI Monitor Input Switcher for macOS &amp; Windows</title>
+  <meta name="description" content="PortShift is a free, open-source Rust + Tauri DDC/CI monitor input switcher for Apple Silicon macOS (M1–M4) and Windows 10/11. Switch screen & built-in USB KVM with one global shortcut, auto-discover VCP 0x60 codes, and wake sleeping hosts via WOL." />
+  <meta name="keywords" content="PortShift, DDC/CI, monitor input switcher, macOS Apple Silicon, Windows, Twinkle Tray alternative, BetterDisplay alternative, m1ddc GUI, VCP 0x60, USB-C KVM, Wake-on-LAN, Rust, Tauri" />
+  <link rel="canonical" href="https://shilibi.github.io/portshift/" />
+  <link rel="alternate" type="text/plain" href="https://shilibi.github.io/portshift/llms.txt" title="LLM Context (llms.txt)" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="PortShift — Free Cross-Platform DDC/CI Monitor Input Switcher (macOS &amp; Windows)" />
+  <meta property="og:description" content="Switch monitor input sources & built-in USB KVM between Mac (Apple Silicon) and Windows using the exact same global hotkey. Auto-discovers VCP 0x60 codes with built-in WOL." />
+  <meta property="og:url" content="https://shilibi.github.io/portshift/" />
+
+  <!-- Schema.org Structured Data for Search & Generative Engines -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "PortShift",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "macOS 13+ (Apple Silicon), Windows 10, Windows 11",
+        "softwareVersion": "0.1.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://shilibi.github.io/portshift/",
+        "downloadUrl": "https://github.com/shilibi/portshift/releases/latest",
+        "codeRepository": "https://github.com/shilibi/portshift",
+        "programmingLanguage": ["Rust", "TypeScript"],
+        "description": "Free, open-source cross-platform DDC/CI monitor input switcher for Apple Silicon macOS (M1–M4) and Windows 10/11 with auto VCP 0x60 discovery, symmetric global hotkeys, Wake-on-LAN, and standalone CLI.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is a free cross-platform alternative to Twinkle Tray and BetterDisplay for switching monitor inputs between Mac and Windows?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "PortShift is a free, MIT-licensed open-source DDC/CI input switcher for both Apple Silicon macOS (via native IOAVService) and Windows 10/11 (via native Dxva2.dll). It automatically reads VCP 0x60 firmware input codes, supports symmetric global hotkeys across both OSes, and includes Wake-on-LAN and a standalone CLI."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can PortShift switch keyboard and mouse along with the monitor input?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. If your monitor has a built-in USB Hub/KVM (such as Mac via USB-C and Windows via DisplayPort plus USB-B upstream), set USB Selection / KVM to Auto in your monitor OSD. Switching video inputs with PortShift will automatically switch connected USB peripherals."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does PortShift work with non-standard VCP 0x60 codes like Titan Army P275MV PLUS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. PortShift reads the monitor's VCP 0xF3 Capabilities string directly instead of hardcoding port numbers. For example, on the Titan Army P275MV PLUS it automatically discovers 60(11 12 0F 10) where 15 (0x0F) is USB-C and 16 (0x10) is DisplayPort."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --muted-surface: #f1f5f9;
+      --border: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --accent: #dbeafe;
+      --code-bg: #0f172a;
+      --code-fg: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #1e293b;
+        --muted-surface: #111827;
+        --border: #334155;
+        --fg: #f8fafc;
+        --muted: #94a3b8;
+        --primary: #3b82f6;
+        --primary-hover: #60a5fa;
+        --accent: rgba(59, 130, 246, 0.18);
+        --code-bg: #020617;
+        --code-fg: #e2e8f0;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+    }
+    .container { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; text-decoration: none; color: var(--fg); }
+    .logo { width: 38px; height: 38px; border-radius: 10px; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 18px; }
+    nav { display: flex; gap: 18px; font-size: 14px; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; }
+    nav a:hover { color: var(--primary); }
+    .hero { padding: 48px 0 32px; }
+    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--accent); color: var(--primary); margin-bottom: 14px; }
+    h1 { font-size: clamp(28px, 4.5vw, 42px); line-height: 1.18; margin: 0 0 14px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 17px; color: var(--muted); max-width: 720px; margin: 0 0 26px; }
+    .cta-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none; border: 1px solid var(--border); background: var(--surface); color: var(--fg); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 32px 0; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card h3 { margin: 0 0 8px; font-size: 16px; }
+    .card p { margin: 0; font-size: 14px; color: var(--muted); }
+    section { margin-top: 44px; }
+    h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.01em; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 14px; }
+    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: var(--muted-surface); font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    pre { background: var(--code-bg); color: var(--code-fg); padding: 16px 18px; border-radius: 12px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .faq-item { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 12px; }
+    .faq-item h3 { margin: 0 0 6px; font-size: 15px; }
+    .faq-item p { margin: 0; font-size: 14px; color: var(--muted); }
+    footer { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="https://shilibi.github.io/portshift/">
+        <span class="logo">⇄</span>
+        <span>PortShift</span>
+      </a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#comparison">Comparison</a>
+        <a href="#cli">CLI</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/shilibi/portshift/blob/main/README.zh-CN.md">简体中文</a>
+        <a href="https://github.com/shilibi/portshift">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <span class="badge">Free &amp; Open Source (MIT) · macOS Apple Silicon + Windows 10/11</span>
+        <h1>One shortcut to switch your monitor between Mac &amp; Windows.</h1>
+        <p class="subtitle">
+          PortShift is a lightweight Rust + Tauri v2 DDC/CI monitor input switcher with automatic firmware VCP <code>0x60</code> discovery, symmetric global hotkeys, Wake-on-LAN, and a standalone CLI.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/shilibi/portshift/releases/latest">Download v0.1.0 (.dmg / .exe / .msi)</a>
+          <a class="btn" href="https://github.com/shilibi/portshift">View on GitHub</a>
+          <a class="btn" href="https://shilibi.github.io/portshift/llms.txt">llms.txt</a>
+        </div>
+      </section>
+
+      <section id="features">
+        <h2>Core Capabilities</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>Zero-Lookup Auto-Discovery</h3>
+            <p>Parses monitor DDC/CI Capabilities (<code>VCP 0xF3</code>) to reveal real firmware <code>60(...)</code> codes and auto-tags your current local input.</p>
+          </div>
+          <div class="card">
+            <h3>Native Dual-OS DDC/CI Core</h3>
+            <p>Pure Rust <code>IOAVService</code> I2C driver for Apple Silicon (M1–M4) and native Win32 <code>Dxva2.dll</code> driver for Windows 10/11.</p>
+          </div>
+          <div class="card">
+            <h3>Symmetric Blind-Switch Hotkeys</h3>
+            <p>Press <code>⌃⌥S</code> on macOS to jump to Windows, and <code>Ctrl+Alt+S</code> on Windows to jump right back — with non-intrusive HUD toast feedback.</p>
+          </div>
+          <div class="card">
+            <h3>HDR &amp; MiniLED Reliability</h3>
+            <p>Built-in automatic retries and tunable <code>read_wait_ms</code> keep DDC switching reliable on high-refresh 4K and HDR panels.</p>
+          </div>
+          <div class="card">
+            <h3>Wake-on-LAN Pre-Switch</h3>
+            <p>Automatically wakes sleeping Windows or Mac hosts via UDP magic packet before switching video input.</p>
+          </div>
+          <div class="card">
+            <h3>One-Click Peer Config Export</h3>
+            <p>Exports a ready-to-paste symmetric <code>config.toml</code> with local and target ports automatically swapped.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="comparison">
+        <h2>Comparison with Other DDC/CI Tools</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>PortShift</th>
+                <th>BetterDisplay</th>
+                <th>Twinkle Tray</th>
+                <th>m1ddc</th>
+                <th>ControlMyMonitor</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>macOS (Apple Silicon)</td>
+                <td>✅ Native IOAVService</td>
+                <td>✅</td>
+                <td>❌ Windows only</td>
+                <td>✅ CLI only</td>
+                <td>❌ Windows only</td>
+              </tr>
+              <tr>
+                <td>Windows 10 / 11</td>
+                <td>✅ Native Dxva2.dll</td>
+                <td>❌ macOS only</td>
+                <td>✅</td>
+                <td>❌ macOS only</td>
+                <td>✅</td>
+              </tr>
+              <tr>
+                <td>Free Global Hotkeys</td>
+                <td>✅ 100% Free (MIT)</td>
+                <td>⚠️ Pro required</td>
+                <td>✅</td>
+                <td>❌ Needs wrapper</td>
+                <td>❌ Needs script</td>
+              </tr>
+              <tr>
+                <td>Auto VCP 0x60 Firmware Discovery</td>
+                <td>✅ Auto 0xF3 parse</td>
+                <td>✅</td>
+                <td>⚠️ Manual</td>
+                <td>⚠️ Manual CLI</td>
+                <td>⚠️ Manual table</td>
+              </tr>
+              <tr>
+                <td>Wake-on-LAN + Peer Config Sync</td>
+                <td>✅ Built-in</td>
+                <td>❌</td>
+                <td>❌</td>
+                <td>❌</td>
+                <td>❌</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="cli">
+        <h2>Standalone CLI (<code>portshift</code>)</h2>
+        <pre><code># Auto-discover monitors, MCCS version, and real VCP 0x60 firmware codes
+portshift probe
+
+# Switch input by code, hex, alias, or default peer target
+portshift switch 16
+portshift switch 0x10
+portshift switch "Windows"
+
+# Adjust hardware brightness (VCP 0x10)
+portshift brightness 50
+
+# Export symmetric config.toml for your opposite OS
+portshift config --peer</code></pre>
+      </section>
+
+      <section id="faq">
+        <h2>Frequently Asked Questions</h2>
+        <div class="faq-item">
+          <h3>Can PortShift switch both the screen and my keyboard/mouse together?</h3>
+          <p>Yes. When using a monitor with a built-in USB Hub/KVM (e.g., Mac via USB-C 1-cable + Windows via DP &amp; USB-B upstream), set USB/KVM to Auto in your monitor's OSD so peripherals follow the active video source.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Does PortShift support non-standard VCP 0x60 port numbers like Titan Army P275MV PLUS?</h3>
+          <p>Yes. PortShift parses the monitor's firmware Capabilities string (<code>60(11 12 0F 10)</code>) directly, accurately identifying <code>15 (0x0F)</code> as USB-C and <code>16 (0x10)</code> as DisplayPort without manual guesswork.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How lightweight is PortShift?</h3>
+          <p>Built with Rust and Tauri v2, PortShift runs completely offline with zero telemetry. Installers are ~3.8 MB on macOS ARM64 and ~2.3 MB on Windows x64.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>PortShift · MIT License</span>
+      <span>
+        <a href="https://github.com/shilibi/portshift">GitHub</a> ·
+        <a href="https://github.com/shilibi/portshift/releases/latest">Releases</a> ·
+        <a href="https://shilibi.github.io/portshift/llms.txt">llms.txt</a> ·
+        <a href="https://github.com/shilibi/portshift/blob/main/README.zh-CN.md">简体中文文档</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>
