@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 use portshift_core::{wol, AppConfig, DiagnosticError, ProbeReport, SwitchResult};
