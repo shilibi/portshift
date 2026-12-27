@@ -1,95 +1,104 @@
 # PortShift
 
-**macOS (Apple Silicon) & Windows 跨平台 DDC/CI 显示器输入源一键切换工具**
+**Free, open-source cross-platform DDC/CI monitor input switcher for macOS (Apple Silicon M1–M4) and Windows 10/11.**
 
-[简体中文](./README.md) | [English](./README.en.md)
+[English](./README.md) | [简体中文](./README.zh-CN.md) | [Website & Docs](https://shilibi.github.io/portshift/) | [Download Latest Release](https://github.com/shilibi/portshift/releases/latest)
 
-PortShift 让共用同一台高刷外接显示器（如「Mac Type-C 一线通 + Windows DP + USB-B 上行」）的双主机用户，只需在两台电脑上按下**同一组全局快捷键**即可同步切换画面与显示器内置 USB Hub/KVM 外设，无需记忆 VCP 编码、无需购买硬件 KVM。
-
-> 最新预编译安装包（macOS Apple Silicon `.dmg` / Windows `.exe` & `.msi` / 独立 CLI）可直接前往 [GitHub Releases](https://github.com/shilibi/portshift/releases/latest) 下载。
+PortShift solves the #1 pain point for dual-computer desk setups sharing one high-refresh 4K monitor (such as a **Mac connected via single USB-C cable + a Windows PC connected via DisplayPort & USB-B upstream**): press the **exact same global keyboard shortcut** on either computer (e.g. `⌃⌥S` on macOS ↔ `Ctrl+Alt+S` on Windows) to instantly switch video, audio, and your monitor's built-in USB Hub/KVM peripherals — with zero VCP code lookups and no external hardware KVM.
 
 ---
 
-## 核心特性
+## Why PortShift? (Feature Comparison)
 
-- **零查表自动探测**：直接读取显示器 DDC/CI Capabilities (`VCP 0xF3`) 解析 `60(...)` 真实固件端口码，自动标出当前激活的本机端口（例如实测泰坦军团 P275MV PLUS：`0x0F (15)` = Type-C、`0x10 (16)` = DP、`0x11 (17)` = HDMI 1、`0x12 (18)` = HDMI 2）。
-- **双端一致的原生底层引擎 (`portshift-core`)**：
-  - **macOS (Apple Silicon M1–M4)**：通过 `IOKit` + `DCPAVServiceProxy` + `IOAVServiceReadI2C` / `WriteI2C` 直接通信，自动过滤内置屏节点。
-  - **Windows 10 / 11 (x64 & ARM64)**：通过原生 Win32 `Dxva2.dll` (`GetPhysicalMonitorsFromHMONITOR` / `GetVCPFeatureAndVCPFeatureReply` / `SetVCPFeature` / `CapabilitiesRequestAndCapabilitiesReply`) 通信。
-- **对称一键盲切 & 全局快捷键**：支持单个“切往对端主机”快捷键（如 macOS `⌃⌥S` ↔ Windows `Ctrl+Alt+S`），以及单接口直达热键。
-- **DDC 稳定性优化**：内置自动重试（默认 3 次）与可调 `read_wait_ms`（默认 120ms），适配 MiniLED、高刷屏及 HDR 场景。
-- **Wake-on-LAN (WOL) 联动**：切往休眠的 Windows / Mac 主机前自动发送 UDP 魔术包并可配置延迟切屏。
-- **统一配置 & 一键对称导出**：`config.toml` 自动互换 `local_input` 与 `target_input`，复制粘贴即可对齐另一台电脑。
-- **附带独立 CLI (`portshift`)**：方便接入 Raycast、Alfred、Stream Deck、AutoHotkey 等效率工具。
+Looking for a **free macOS alternative to Twinkle Tray**, a **free hotkey alternative to BetterDisplay**, or a **unified macOS + Windows DDC/CI input switcher**?
 
----
-
-## 仓库结构
-
-```text
-├── crates/
-│   ├── portshift-core/     # 跨平台 DDC/CI 驱动、Capabilities 解析、配置与 WOL
-│   └── portshift-cli/      # 轻量级命令行工具 `portshift`
-├── src-tauri/              # Tauri v2 桌面端（系统托盘、弹窗定位、全局热键、HUD、开机自启）
-├── src/                    # React + TypeScript + Tailwind UI（托盘弹窗、3 步向导、设置窗、HUD）
-├── .github/workflows/      # macOS ARM64 & Windows x64 自动测试与打包流水线
-├── PRD.md                  # 产品需求文档
-└── ui-design.html          # 可交互原型设计稿
-```
+| Feature | **PortShift** | BetterDisplay | m1ddc | Twinkle Tray | ControlMyMonitor | display-switch |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **macOS (Apple Silicon M1–M4)** | ✅ Native `IOAVService` | ✅ | ✅ CLI only | ❌ Windows only | ❌ Windows only | ✅ |
+| **Windows 10 / 11** | ✅ Native `Dxva2.dll` | ❌ macOS only | ❌ macOS only | ✅ | ✅ | ✅ |
+| **Free & Open Source (MIT)** | ✅ 100% Free | ⚠️ Hotkeys are Pro | ✅ | ✅ | ✅ Freeware | ✅ |
+| **GUI Tray Popover + Onboarding Wizard** | ✅ | ✅ | ❌ | ✅ | ⚠️ Utility UI | ❌ Daemon only |
+| **Global Blind-Switch Hotkeys** | ✅ Free | ⚠️ Paid Pro | ❌ Needs wrapper | ✅ | ❌ Needs script | ⚠️ USB-trigger only |
+| **Auto-Discover VCP `0x60` Firmware Codes** | ✅ Auto-parses `0xF3` | ✅ | ⚠️ Manual CLI | ⚠️ Manual | ⚠️ Manual table | ❌ Manual config |
+| **Symmetric Peer Config Export** | ✅ One-click TOML | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Built-in Wake-on-LAN (WOL) Before Switch** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Standalone CLI (`--json`)** | ✅ `portshift` | ⚠️ Pro | ✅ | ✅ | ✅ | ❌ |
 
 ---
 
-## 快速开始
+## Download & Install
 
-### 前置依赖
+Prebuilt desktop installers and standalone CLI binaries are published on [GitHub Releases](https://github.com/shilibi/portshift/releases/latest):
 
-- Rust (1.80+)
-- Node.js (20+)
+| Platform | Desktop App Installer | Standalone CLI |
+| --- | --- | --- |
+| **macOS (Apple Silicon M1–M4)** | `PortShift_*_aarch64.dmg` | `portshift-*-macos-arm64.tar.gz` |
+| **Windows (x64)** | `PortShift_*_x64-setup.exe` / `PortShift_*_x64_en-US.msi` | `portshift-*-windows-x64.zip` |
 
-### 1. 运行核心测试与 CLI
+> **macOS first-launch note**: Because PortShift uses Apple Silicon's `IOAVService` I2C API and is distributed independently outside the Mac App Store, right-click `PortShift.app` → **Open** on first launch (or allow it in **System Settings → Privacy & Security**), then grant **Accessibility** permission for global hotkeys.
+
+---
+
+## Key Features
+
+- **Zero-Lookup Auto-Discovery (`VCP 0xF3`)**: Directly queries the monitor's DDC/CI Capabilities string to discover real manufacturer `60(...)` input codes and automatically identifies the currently active port as your local machine.
+- **Native Rust DDC/CI Core (`portshift-core`)**:
+  - **macOS Apple Silicon**: Direct `IOKit` + `DCPAVServiceProxy` + `IOAVServiceReadI2C` / `WriteI2C` communication, automatically skipping built-in panels and unattached dummy proxy nodes.
+  - **Windows 10 / 11**: Direct Win32 `Dxva2.dll` (`GetPhysicalMonitorsFromHMONITOR`, `GetVCPFeatureAndVCPFeatureReply`, `SetVCPFeature`, `CapabilitiesRequestAndCapabilitiesReply`).
+- **3-Step Onboarding Wizard & Tray Popover**: Verify DDC/CI connectivity, rename ports, hide unused inputs, test-switch safely, adjust hardware brightness (`VCP 0x10`), and bind symmetric shortcuts in under a minute.
+- **DDC/CI Reliability Tuning for MiniLED & HDR**: Automatic write/read retries (default 3 attempts) and configurable `read_wait_ms` (default 120 ms) to prevent packet drops on high-refresh or HDR displays.
+- **Wake-on-LAN (WOL) Pre-Switch**: Send a UDP magic packet and wait `delay_ms` before switching inputs so a sleeping Windows/Mac host wakes up instead of showing a black screen.
+- **One-Click Peer Config Sync**: Exports a symmetric `config.toml` with `local_input` and `target_input` automatically swapped for the opposite computer.
+- **Lightweight Architecture**: Written in Rust + Tauri v2, zero telemetry, 100% offline (except optional LAN WOL), tiny installers (~3.8 MB macOS DMG / ~2.3 MB Windows setup).
+
+---
+
+## Verified Compatible Monitors
+
+Many monitors use non-standard VCP `0x60` input values (for example, mapping USB-C to `0x0F` instead of `0x1B`). PortShift reads these directly from monitor firmware so you never have to guess.
+
+| Monitor Model | Connection Setup | Firmware `60(...)` Codes | Verified Mapping | Platform Tested |
+| --- | --- | --- | --- | --- |
+| **Titan Army P275MV PLUS** (泰坦军团 P275MV PLUS) | Mac USB-C (1-cable KVM) + Win DP & USB-B | `60(11 12 0F 10)` | `15 (0x0F)` = Type-C, `16 (0x10)` = DP, `17 (0x11)` = HDMI 1, `18 (0x12)` = HDMI 2 | macOS M4 & Windows 11 |
+
+Using PortShift on another monitor? Share your `portshift probe` output in the [Verified Compatible Monitors Issue](https://github.com/shilibi/portshift/issues) to help other users!
+
+---
+
+## CLI Usage (`portshift`)
+
+PortShift includes a standalone CLI binary for Raycast, Alfred, Stream Deck, AutoHotkey, or shell automation:
 
 ```bash
-# 运行跨平台核心单元测试（Capabilities 解析、重试机制、配置对称导出、WOL 魔术包）
-cargo test -p portshift-core
+# Probe external displays, MCCS version, real VCP 0x60 codes, and brightness
+portshift probe
 
-# 编译 CLI
-cargo build --release -p portshift-cli
+# Machine-readable JSON output for scripts / Raycast
+portshift probe --json
 
-# 探测本机外接显示器与真实 VCP 0x60 固件编码
-./target/release/portshift probe
+# Switch input by decimal code, 0x hex code, custom alias, or default peer target
+portshift switch 16
+portshift switch 0x10
+portshift switch "Windows"
+portshift switch
 
-# 切换输入源（支持十进制、0x十六进制、自定义别名，或留空切往默认目标）
-./target/release/portshift switch 16
-./target/release/portshift switch 0x10
-./target/release/portshift switch "Windows"
+# Read or set hardware brightness (VCP 0x10, 0-100)
+portshift brightness
+portshift brightness 50
 
-# 调节硬件亮度 (VCP 0x10)
-./target/release/portshift brightness 50
+# Send Wake-on-LAN magic packet
+portshift wol A0:AD:9F:C7:0B:17
 
-# 生成对端主机的对称 config.toml
-./target/release/portshift config --peer
-```
-
-### 2. 开发与构建桌面端（Tauri v2）
-
-```bash
-npm install
-
-# 启动桌面端开发模式
-npm run tauri dev
-
-# 构建安装包（macOS .dmg / Windows .msi）
-npm run tauri build
+# Export symmetric config.toml for the opposite host
+portshift config --peer
 ```
 
 ---
 
-## 配置文件路径
+## Configuration
 
-- **macOS / Linux**：`~/.config/portshift/config.toml`
-- **Windows**：`%APPDATA%\PortShift\config.toml`
-
-示例：
+- **macOS / Linux**: `~/.config/portshift/config.toml`
+- **Windows**: `%APPDATA%\PortShift\config.toml`
 
 ```toml
 [general]
@@ -119,8 +128,58 @@ delay_ms = 2000
 
 ---
 
-## 常见排查
+## FAQ & Troubleshooting
 
-1. **显示器未响应 DDC/CI**：确认显示器物理 OSD 菜单中的 `DDC/CI` 已设为开启；若开启 HDR 偶发丢包，可在设置中将 `read_wait_ms` 调至 `150–200ms` 并保持 `retry_count = 3`。
-2. **macOS 全局快捷键无响应**：在「系统设置 → 隐私与安全性 → 辅助功能」中允许 PortShift。
-3. **Apple Silicon 连接方式**：优先使用 Type-C / 雷电直连或 Type-C 转 DP；部分机型自带 HDMI 口可能无法传输 DDC/CI。
+### Can PortShift switch both the screen and my keyboard/mouse together?
+Yes — if your monitor has a built-in USB Hub/KVM (for example, Mac connected via USB-C and Windows connected via DP + USB-B upstream), set **USB Selection / KVM = Auto (Follow Video Source)** in your monitor's OSD menu. Switching the video input via PortShift will automatically route USB peripherals to the active computer.
+
+### Why didn't DDC/CI respond on my monitor?
+1. Confirm **DDC/CI** is enabled in the monitor's physical OSD menu.
+2. On **Apple Silicon Macs**, connect via direct **USB-C / Thunderbolt** or **USB-C to DisplayPort** — built-in HDMI ports on some M-series Macs or cheap hubs can block DDC/CI.
+3. When **HDR** is enabled on some MiniLED monitors, DDC replies can be slower: increase `read_wait_ms` to `150–200` and keep `retry_count = 3` in Settings → **DDC/CI Stability**.
+
+### Why don't global hotkeys work on macOS?
+Grant permission to PortShift in **System Settings → Privacy & Security → Accessibility**.
+
+---
+
+## Build from Source
+
+Requires Rust (1.80+) and Node.js (20+):
+
+```bash
+# Run Rust core & CLI unit tests
+cargo test --workspace
+
+# Build standalone CLI
+cargo build --release -p portshift-cli
+
+# Install frontend dependencies & run Tauri desktop app in dev mode
+npm install
+npm run tauri dev
+
+# Build release installer (.dmg on macOS / .msi & .exe on Windows)
+npm run tauri build
+```
+
+---
+
+## Repository Structure
+
+```text
+├── crates/
+│   ├── portshift-core/     # Cross-platform DDC/CI drivers (IOAVService & Dxva2), Capabilities parser, config & WOL
+│   └── portshift-cli/      # Standalone CLI binary (`portshift`)
+├── src-tauri/              # Tauri v2 desktop backend (tray popover, global hotkeys, HUD, autostart)
+├── src/                    # React + TypeScript + Tailwind UI (popover, 3-step wizard, settings, HUD)
+├── docs/                   # GitHub Pages landing page, llms.txt, and sitemap
+├── .github/workflows/      # Automated CI, Pages deployment, and cross-platform Release builds
+├── PRD.md                  # Product Requirements Document
+└── ui-design.html          # Interactive UI design prototype
+```
+
+---
+
+## License
+
+[MIT](./LICENSE)
