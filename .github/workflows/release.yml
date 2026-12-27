@@ -12,31 +12,24 @@ permissions:
   contents: write
 
 jobs:
-  test-core:
-    name: Rust Core Tests & Frontend Build (${{ matrix.os }})
+  ci-test:
+    name: CI Test (${{ matrix.os }})
+    if: "!startsWith(github.ref, 'refs/tags/v')"
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Run Rust unit tests (core + cli)
         run: cargo test -p portshift-core -p portshift-cli
-
-      - name: Build CLI release binary
-        run: cargo build --release -p portshift-cli
-
       - name: Install frontend dependencies & build
         run: |
           npm ci || npm install
@@ -45,11 +38,9 @@ jobs:
   prepare-release:
     name: Create GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test-core
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Ensure GitHub Release exists
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,8 +50,8 @@ jobs:
             macOS (Apple Silicon) & Windows 跨平台 DDC/CI 显示器输入源一键切换工具。
 
             ### 包含产物
-            - **macOS (Apple Silicon ARM64)**：`.dmg` 桌面安装包 + `portshift-*-macos-arm64.tar.gz` 独立命令行工具
-            - **Windows (x64)**：`.msi` / `-setup.exe` 桌面安装包 + `portshift-*-windows-x64.zip` 独立命令行工具
+            - **macOS (Apple Silicon ARM64)**：`PortShift_*_aarch64.dmg` 桌面安装包 + `portshift-*-macos-arm64.tar.gz` 独立命令行工具
+            - **Windows (x64)**：`PortShift_*_x64_en-US.msi` / `PortShift_*_x64-setup.exe` 桌面安装包 + `portshift-*-windows-x64.zip` 独立命令行工具
 
             ### 核心功能
             - 零查表自动探测显示器真实固件 VCP `0x60` 输入源列表与当前激活接口
@@ -75,67 +66,80 @@ jobs:
               --notes "${RELEASE_NOTES}"
           fi
 
-  release-desktop-and-cli:
-    name: Build & Upload Release Assets (${{ matrix.platform }})
+  release-windows:
+    name: Build & Publish Windows x64 Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: prepare-release
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos-arm64
-            os: macos-latest
-            target: aarch64-apple-darwin
-          - platform: windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-
+      - name: Run Rust unit tests (Windows)
+        run: cargo test -p portshift-core -p portshift-cli
       - name: Install frontend dependencies
         run: npm ci || npm install
-
-      - name: Build & Upload Tauri Desktop Bundles
+      - name: Build & Upload Tauri Desktop Bundles (Windows x64)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: --target ${{ matrix.target }}
+          args: --target x86_64-pc-windows-msvc
           tagName: ${{ github.ref_name }}
           releaseName: "PortShift ${{ github.ref_name }}"
           releaseDraft: false
           prerelease: false
-
-      - name: Build & Package Standalone CLI (macOS)
-        if: matrix.platform == 'macos-arm64'
-        shell: bash
+      - name: Build & Upload Standalone CLI (Windows x64)
+        shell: pwsh
         run: |
-          cargo build --release -p portshift-cli --target ${{ matrix.target }}
-          ARCHIVE="portshift-${GITHUB_REF_NAME}-macos-arm64.tar.gz"
-          tar -czf "${ARCHIVE}" -C "target/${{ matrix.target }}/release" portshift
-          gh release upload "${GITHUB_REF_NAME}" "${ARCHIVE}" --clobber
+          cargo build --release -p portshift-cli --target x86_64-pc-windows-msvc
+          $archive = "portshift-$($env:GITHUB_REF_NAME)-windows-x64.zip"
+          Compress-Archive -Path "target/x86_64-pc-windows-msvc/release/portshift.exe" -DestinationPath $archive -Force
+          gh release upload "$($env:GITHUB_REF_NAME)" $archive --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & Package Standalone CLI (Windows)
-        if: matrix.platform == 'windows-x64'
-        shell: pwsh
+  release-macos:
+    name: Build & Publish macOS ARM64 Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: prepare-release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Rust unit tests (macOS)
+        run: cargo test -p portshift-core -p portshift-cli
+      - name: Install frontend dependencies
+        run: npm ci || npm install
+      - name: Build & Upload Tauri Desktop Bundles (macOS ARM64)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target aarch64-apple-darwin
+          tagName: ${{ github.ref_name }}
+          releaseName: "PortShift ${{ github.ref_name }}"
+          releaseDraft: false
+          prerelease: false
+      - name: Build & Upload Standalone CLI (macOS ARM64)
+        shell: bash
         run: |
-          cargo build --release -p portshift-cli --target ${{ matrix.target }}
-          $archive = "portshift-$($env:GITHUB_REF_NAME)-windows-x64.zip"
-          Compress-Archive -Path "target/${{ matrix.target }}/release/portshift.exe" -DestinationPath $archive -Force
-          gh release upload "$($env:GITHUB_REF_NAME)" $archive --clobber
+          cargo build --release -p portshift-cli --target aarch64-apple-darwin
+          ARCHIVE="portshift-${GITHUB_REF_NAME}-macos-arm64.tar.gz"
+          tar -czf "${ARCHIVE}" -C "target/aarch64-apple-darwin/release" portshift
+          gh release upload "${GITHUB_REF_NAME}" "${ARCHIVE}" --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
