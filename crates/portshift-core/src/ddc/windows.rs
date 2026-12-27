@@ -164,7 +164,8 @@ impl DdcBackend for WindowsDdcBackend {
                 continue;
             };
             for (sub_idx, pm) in group.monitors.iter().enumerate() {
-                let desc = utf16_z_to_string(&pm.szPhysicalMonitorDescription);
+                let desc_buf = pm.szPhysicalMonitorDescription;
+                let desc = utf16_z_to_string(&desc_buf);
                 let name = if !desc.is_empty() && !desc.eq_ignore_ascii_case("Generic PnP Monitor")
                 {
                     desc
