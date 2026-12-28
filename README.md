@@ -35,7 +35,16 @@ Prebuilt desktop installers and standalone CLI binaries are published on [GitHub
 | **macOS (Apple Silicon M1–M4)** | `PortShift_*_aarch64.dmg` | `portshift-*-macos-arm64.tar.gz` |
 | **Windows (x64)** | `PortShift_*_x64-setup.exe` / `PortShift_*_x64_en-US.msi` | `portshift-*-windows-x64.zip` |
 
-> **macOS first-launch note**: Because PortShift uses Apple Silicon's `IOAVService` I2C API and is distributed independently outside the Mac App Store, right-click `PortShift.app` → **Open** on first launch (or allow it in **System Settings → Privacy & Security**), then grant **Accessibility** permission for global hotkeys.
+> **macOS first-launch note (Gatekeeper quarantine)**:
+> PortShift is distributed as free open-source software without paid Apple Developer ID notarization. On Apple Silicon Macs, apps downloaded via a browser receive the `com.apple.quarantine` attribute and may display `“PortShift” is damaged and can’t be opened` (the file is not actually damaged).
+>
+> After dragging `PortShift.app` into `/Applications`, remove the quarantine attribute in Terminal:
+>
+> ```bash
+> xattr -cr /Applications/PortShift.app
+> ```
+>
+> Then launch PortShift and grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility** to enable global hotkeys.
 
 ---
 
@@ -137,6 +146,13 @@ Yes — if your monitor has a built-in USB Hub/KVM (for example, Mac connected v
 1. Confirm **DDC/CI** is enabled in the monitor's physical OSD menu.
 2. On **Apple Silicon Macs**, connect via direct **USB-C / Thunderbolt** or **USB-C to DisplayPort** — built-in HDMI ports on some M-series Macs or cheap hubs can block DDC/CI.
 3. When **HDR** is enabled on some MiniLED monitors, DDC replies can be slower: increase `read_wait_ms` to `150–200` and keep `retry_count = 3` in Settings → **DDC/CI Stability**.
+
+### macOS says “PortShift” is damaged and can’t be opened — how do I fix it?
+This is macOS Gatekeeper blocking an unnotarized open-source build downloaded via a browser, not file corruption. Drag `PortShift.app` to `/Applications` and run:
+```bash
+xattr -cr /Applications/PortShift.app
+```
+If the `.dmg` itself is blocked before opening, run `xattr -cr ~/Downloads/PortShift*.dmg` first.
 
 ### Why don't global hotkeys work on macOS?
 Grant permission to PortShift in **System Settings → Privacy & Security → Accessibility**.

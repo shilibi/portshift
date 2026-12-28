@@ -35,7 +35,16 @@ PortShift 专为**双主机共用一台高刷 4K 显示器**（例如「Mac Type
 | **macOS (Apple Silicon M1–M4)** | `PortShift_*_aarch64.dmg` | `portshift-*-macos-arm64.tar.gz` |
 | **Windows (x64)** | `PortShift_*_x64-setup.exe` / `PortShift_*_x64_en-US.msi` | `portshift-*-windows-x64.zip` |
 
-> **macOS 首次启动提示**：因使用 Apple Silicon 底层 `IOAVService` 通信并独立分发，首次打开如遇系统拦截，请右键 `PortShift.app` → **打开**（或在「系统设置 → 隐私与安全性」点击“仍要打开”），并在「辅助功能」中授予权限以启用全局快捷键。
+> **macOS 首次安装提示（Gatekeeper 隔离处理）**：
+> PortShift 为免费开源分发，当前未接入付费 Apple Developer ID 公证。在 Apple Silicon macOS 上通过浏览器下载后，首次打开可能会提示 `“PortShift” is damaged and can’t be opened`（文件并未损坏，这是系统对未公证下载文件附加 `com.apple.quarantine` 隔离属性导致的拦截）。
+>
+> 将 `PortShift.app` 拖入「应用程序（`/Applications`）」后，在终端执行以下命令清除隔离属性即可正常启动：
+>
+> ```bash
+> xattr -cr /Applications/PortShift.app
+> ```
+>
+> 首次启动后，请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 PortShift，以启用全局快捷键。
 
 ---
 
@@ -137,6 +146,13 @@ delay_ms = 2000
 1. 确认显示器物理 OSD 菜单中的 **DDC/CI** 开关已开启；
 2. Apple Silicon 优先使用 **Type-C / 雷电直连** 或 **Type-C 转 DP**（部分机型自带 HDMI 口或廉价扩展坞会拦截 DDC 信号）；
 3. 开启 **HDR** 时部分 MiniLED 屏响应变慢，可在设置 → **DDC/CI 稳定性** 中将 `read_wait_ms` 调至 `150–200ms` 并保持 `retry_count = 3`。
+
+### macOS 提示 “PortShift” is damaged and can’t be opened（已损坏，无法打开）怎么办？
+这是因为开源版本未做付费 Apple Developer ID 签名与公证，浏览器下载的 `.dmg` / `.app` 被 macOS 自动加上了 `com.apple.quarantine` 隔离标记。将 `PortShift.app` 拖入 `/Applications` 后，在终端执行：
+```bash
+xattr -cr /Applications/PortShift.app
+```
+若在挂载 `.dmg` 时就被拦截，也可先执行 `xattr -cr ~/Downloads/PortShift*.dmg`。
 
 ### macOS 全局快捷键没反应怎么办？
 请在「系统设置 → 隐私与安全性 → 辅助功能」中勾选允许 PortShift。

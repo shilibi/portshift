@@ -59,6 +59,14 @@
           },
           {
             "@type": "Question",
+            "name": "How do I fix 'PortShift is damaged and can't be opened' on macOS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The file is not corrupted. Because the free open-source build is not notarized with a paid Apple Developer ID, macOS Gatekeeper quarantines browser downloads. Drag PortShift.app to /Applications and run 'xattr -cr /Applications/PortShift.app' in Terminal."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Does PortShift work with non-standard VCP 0x60 codes like Titan Army P275MV PLUS?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -289,6 +297,10 @@ portshift config --peer</code></pre>
         <div class="faq-item">
           <h3>Does PortShift support non-standard VCP 0x60 port numbers like Titan Army P275MV PLUS?</h3>
           <p>Yes. PortShift parses the monitor's firmware Capabilities string (<code>60(11 12 0F 10)</code>) directly, accurately identifying <code>15 (0x0F)</code> as USB-C and <code>16 (0x10)</code> as DisplayPort without manual guesswork.</p>
+        </div>
+        <div class="faq-item">
+          <h3>macOS says “PortShift” is damaged and can’t be opened — how do I fix it?</h3>
+          <p>The installer is not corrupted. Because the free open-source build is not notarized with a paid Apple Developer ID, macOS Gatekeeper quarantines browser downloads. Drag <code>PortShift.app</code> into <code>/Applications</code> and run <code>xattr -cr /Applications/PortShift.app</code> in Terminal.</p>
         </div>
         <div class="faq-item">
           <h3>How lightweight is PortShift?</h3>

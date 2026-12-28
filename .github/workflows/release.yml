@@ -53,6 +53,13 @@ jobs:
             - **macOS (Apple Silicon ARM64)**：`PortShift_*_aarch64.dmg` 桌面安装包 + `portshift-*-macos-arm64.tar.gz` 独立命令行工具
             - **Windows (x64)**：`PortShift_*_x64_en-US.msi` / `PortShift_*_x64-setup.exe` 桌面安装包 + `portshift-*-windows-x64.zip` 独立命令行工具
 
+            ### macOS 首次安装说明
+            若下载后打开提示 `“PortShift” is damaged and can’t be opened`（文件未损坏，因免费开源构建未做 Apple 公证被 Gatekeeper 隔离），请先将 `PortShift.app` 拖入 `/Applications`，再在终端执行：
+            ```bash
+            xattr -cr /Applications/PortShift.app
+            ```
+            首次启动后请在「系统设置 → 隐私与安全性 → 辅助功能」中授予权限以启用全局快捷键。
+
             ### 核心功能
             - 零查表自动探测显示器真实固件 VCP `0x60` 输入源列表与当前激活接口
             - macOS 原生 `IOAVService` (M1–M4) + Windows 原生 `Dxva2.dll` 跨平台 DDC/CI 驱动
@@ -124,6 +131,56 @@ jobs:
         run: cargo test -p portshift-core -p portshift-cli
       - name: Install frontend dependencies
         run: npm ci || npm install
+      - name: Configure optional Apple signing & notarization
+        shell: bash
+        env:
+          OPT_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          OPT_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          OPT_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          OPT_APPLE_ID: ${{ secrets.APPLE_ID }}
+          OPT_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          OPT_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          OPT_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          OPT_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          OPT_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -n "${OPT_APPLE_CERTIFICATE}" ] && [ -n "${OPT_APPLE_SIGNING_IDENTITY}" ]; then
+            CERT_SINGLE_LINE=$(printf '%s' "${OPT_APPLE_CERTIFICATE}" | tr -d '\r\n')
+            echo "APPLE_CERTIFICATE=${CERT_SINGLE_LINE}" >> "$GITHUB_ENV"
+            {
+              echo "APPLE_CERTIFICATE_PASSWORD<<__EOF_APPLE_CERT_PW__"
+              printf '%s\n' "${OPT_APPLE_CERTIFICATE_PASSWORD}"
+              echo "__EOF_APPLE_CERT_PW__"
+              echo "APPLE_SIGNING_IDENTITY<<__EOF_APPLE_SIGN_ID__"
+              printf '%s\n' "${OPT_APPLE_SIGNING_IDENTITY}"
+              echo "__EOF_APPLE_SIGN_ID__"
+            } >> "$GITHUB_ENV"
+
+            if [ -n "${OPT_APPLE_ID}" ] && [ -n "${OPT_APPLE_PASSWORD}" ] && [ -n "${OPT_APPLE_TEAM_ID}" ]; then
+              {
+                echo "APPLE_ID=${OPT_APPLE_ID}"
+                echo "APPLE_PASSWORD<<__EOF_APPLE_PW__"
+                printf '%s\n' "${OPT_APPLE_PASSWORD}"
+                echo "__EOF_APPLE_PW__"
+                echo "APPLE_TEAM_ID=${OPT_APPLE_TEAM_ID}"
+              } >> "$GITHUB_ENV"
+              echo "Apple signing + Apple ID notarization enabled."
+            elif [ -n "${OPT_APPLE_API_ISSUER}" ] && [ -n "${OPT_APPLE_API_KEY}" ] && [ -n "${OPT_APPLE_API_KEY_P8}" ]; then
+              API_KEY_PATH="${RUNNER_TEMP}/AuthKey_${OPT_APPLE_API_KEY}.p8"
+              printf '%s\n' "${OPT_APPLE_API_KEY_P8}" > "${API_KEY_PATH}"
+              chmod 600 "${API_KEY_PATH}"
+              {
+                echo "APPLE_API_ISSUER=${OPT_APPLE_API_ISSUER}"
+                echo "APPLE_API_KEY=${OPT_APPLE_API_KEY}"
+                echo "APPLE_API_KEY_PATH=${API_KEY_PATH}"
+              } >> "$GITHUB_ENV"
+              echo "Apple signing + App Store Connect API notarization enabled."
+            else
+              echo "Apple signing enabled (notarization secrets not configured)."
+            fi
+          else
+            echo "Apple signing secrets not configured; building ad-hoc signed macOS bundle."
+          fi
       - name: Build & Upload Tauri Desktop Bundles (macOS ARM64)
         uses: tauri-apps/tauri-action@v0
         env:
