@@ -54,10 +54,11 @@ export interface SwitchResult {
 export interface PortCustomization {
   label: string;
   hidden: boolean;
+  hotkey?: string | null;
 }
 
 export interface DisplayProfile {
-  ports: Record<number, PortCustomization>;
+  ports: Record<string, PortCustomization>;
 }
 
 export interface GeneralConfig {

@@ -53,7 +53,8 @@ pub fn switch_input(
         Ok(res) => {
             if config.general.show_hud {
                 let sub = format!(
-                    "VCP 0x60 → {} ({}){}",
+                    "{} · VCP 0x60 → {} ({}){}",
+                    res.display_name,
                     res.target_code,
                     res.target_hex,
                     if res.wol_sent { " · 已发送 WOL" } else { "" }

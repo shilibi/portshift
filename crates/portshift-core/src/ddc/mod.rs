@@ -85,6 +85,14 @@ impl DdcController {
         let raw_displays = self.backend.list_raw_displays()?;
         let mut displays = Vec::with_capacity(raw_displays.len());
 
+        let preferred_model = config
+            .display
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase);
+
         for raw in raw_displays {
             let start_one = Instant::now();
             let current_input = self
@@ -135,6 +143,14 @@ impl DdcController {
                 codes.sort_unstable();
             }
 
+            let is_primary_display = match preferred_model.as_deref() {
+                Some(pref) => {
+                    resolved_name.to_ascii_lowercase().contains(pref)
+                        || raw.id.to_ascii_lowercase() == pref
+                }
+                None => displays.is_empty(),
+            };
+
             let inputs: Vec<InputPort> = codes
                 .into_iter()
                 .map(|code| {
@@ -150,9 +166,16 @@ impl DdcController {
                         });
                     let hidden = custom.map(|c| c.hidden).unwrap_or(false);
                     let badge = infer_badge(&label, code);
-                    let hotkey = config.hotkey.direct_hotkeys.get(&code_key).cloned();
-                    let is_default_target = config.hotkey.target_input == Some(code);
+                    let hotkey = config.port_hotkey_for(
+                        &raw.id,
+                        &resolved_name,
+                        code,
+                        is_primary_display,
+                    );
+                    let is_default_target =
+                        is_primary_display && config.hotkey.target_input == Some(code);
                     let wol_enabled = config.wol.enabled
+                        && is_primary_display
                         && (config.wol.target_input == Some(code)
                             || (config.wol.target_input.is_none() && is_default_target));
 
@@ -186,6 +209,25 @@ impl DdcController {
                 probe_latency_ms: start_one.elapsed().as_millis() as u64,
                 ddc_ok,
             });
+        }
+
+        // If a preferred model was configured but matched no display, ensure the first display
+        // still receives legacy primary-target flags as a fallback.
+        if !displays.is_empty()
+            && preferred_model.is_some()
+            && !displays.iter().any(|d| d.inputs.iter().any(|p| p.is_default_target))
+        {
+            if let Some(first) = displays.first_mut() {
+                for port in &mut first.inputs {
+                    if port.hotkey.is_none() {
+                        port.hotkey = config.port_hotkey_for(&first.id, &first.name, port.code, true);
+                    }
+                    port.is_default_target = config.hotkey.target_input == Some(port.code);
+                    port.wol_enabled = config.wol.enabled
+                        && (config.wol.target_input == Some(port.code)
+                            || (config.wol.target_input.is_none() && port.is_default_target));
+                }
+            }
         }
 
         Ok(ProbeReport {
@@ -246,6 +288,36 @@ impl DdcController {
         Err(PortShiftError::DisplayNotFound(sel.to_string()))
     }
 
+    /// Resolves a display selector, falling back to VCP 0xF3 capabilities `model(...)`
+    /// when OS raw display names (e.g., Windows "Generic PnP Monitor") differ from the
+    /// configured firmware model name.
+    fn resolve_display_for_ddc(
+        &self,
+        selector: Option<&str>,
+        ddc_cfg: &DisplayDdcConfig,
+    ) -> Result<RawDisplayDescriptor> {
+        match self.resolve_display_with_preferred(selector, ddc_cfg.model.as_deref()) {
+            Ok(disp) => Ok(disp),
+            Err(PortShiftError::DisplayNotFound(missing)) => {
+                let sel_lower = missing.to_ascii_lowercase();
+                let displays = self.backend.list_raw_displays()?;
+                for mut disp in displays {
+                    if let Ok(raw_caps) = self.get_capabilities_with_retry(&disp.id, ddc_cfg) {
+                        let parsed = ParsedCapabilities::parse(&raw_caps);
+                        if let Some(model) = parsed.model.filter(|m| !m.is_empty()) {
+                            if model.to_ascii_lowercase().contains(&sel_lower) {
+                                disp.name = model;
+                                return Ok(disp);
+                            }
+                        }
+                    }
+                }
+                Err(PortShiftError::DisplayNotFound(missing))
+            }
+            Err(other) => Err(other),
+        }
+    }
+
     /// Switches input source on the selected display (optionally triggering WOL first) with automatic retries.
     pub fn switch_input(
         &self,
@@ -255,10 +327,7 @@ impl DdcController {
         trigger_wol: bool,
     ) -> Result<SwitchResult> {
         let start = Instant::now();
-        let display = self.resolve_display_with_preferred(
-            display_selector,
-            config.display.model.as_deref(),
-        )?;
+        let display = self.resolve_display_for_ddc(display_selector, &config.display)?;
 
         let should_wol = trigger_wol
             && config.wol.enabled
@@ -289,6 +358,7 @@ impl DdcController {
 
         let target_label = config
             .profile_for(&display.id, &display.name)
+            .or_else(|| display_selector.and_then(|sel| config.displays.get(sel)))
             .and_then(|p| p.ports.get(&target_code.to_string()))
             .map(|c| c.label.clone())
             .filter(|l| !l.is_empty())
@@ -314,10 +384,7 @@ impl DdcController {
         ddc_cfg: &DisplayDdcConfig,
     ) -> Result<u16> {
         let clamped = value.min(100);
-        let display = self.resolve_display_with_preferred(
-            display_selector,
-            ddc_cfg.model.as_deref(),
-        )?;
+        let display = self.resolve_display_for_ddc(display_selector, ddc_cfg)?;
         self.set_vcp_with_retry(&display.id, vcp::BRIGHTNESS, clamped, ddc_cfg)?;
         Ok(clamped)
     }
@@ -328,10 +395,7 @@ impl DdcController {
         display_selector: Option<&str>,
         ddc_cfg: &DisplayDdcConfig,
     ) -> Result<VcpValue> {
-        let display = self.resolve_display_with_preferred(
-            display_selector,
-            ddc_cfg.model.as_deref(),
-        )?;
+        let display = self.resolve_display_for_ddc(display_selector, ddc_cfg)?;
         self.get_vcp_with_retry(&display.id, vcp::BRIGHTNESS, ddc_cfg)
     }
 
@@ -341,10 +405,7 @@ impl DdcController {
         display_selector: Option<&str>,
         ddc_cfg: &DisplayDdcConfig,
     ) -> Result<VcpValue> {
-        let display = self.resolve_display_with_preferred(
-            display_selector,
-            ddc_cfg.model.as_deref(),
-        )?;
+        let display = self.resolve_display_for_ddc(display_selector, ddc_cfg)?;
         self.get_vcp_with_retry(&display.id, vcp::INPUT_SELECT, ddc_cfg)
     }
 
@@ -468,6 +529,7 @@ mod tests {
             PortCustomization {
                 label: "Mac (Type-C 一线通)".into(),
                 hidden: false,
+                hotkey: None,
             },
         );
         prof.ports.insert(
@@ -475,6 +537,7 @@ mod tests {
             PortCustomization {
                 label: "Windows PC (DP)".into(),
                 hidden: false,
+                hotkey: None,
             },
         );
         cfg.displays.insert("P275MV PLUS".into(), prof);
@@ -512,5 +575,76 @@ mod tests {
 
         let res = ctrl.switch_input(None, 16, &cfg, false).unwrap();
         assert_eq!(res.attempts, 3);
+    }
+
+    #[test]
+    fn probes_and_switches_multiple_displays_independently() {
+        let ctrl = DdcController::new(Box::new(MockDdcBackend::dual_displays()));
+        let mut cfg = AppConfig::default();
+        cfg.display.retry_interval_ms = 0;
+        cfg.display.model = Some("P275MV PLUS".into());
+        cfg.hotkey.target_input = Some(16);
+
+        let mut p1 = DisplayProfile::default();
+        p1.ports.insert(
+            "15".into(),
+            PortCustomization {
+                label: "Mac M4".into(),
+                hidden: false,
+                hotkey: Some("Control+Alt+1".into()),
+            },
+        );
+        cfg.displays.insert("P275MV PLUS".into(), p1);
+
+        let mut p2 = DisplayProfile::default();
+        p2.ports.insert(
+            "17".into(),
+            PortCustomization {
+                label: "PS5 HDMI".into(),
+                hidden: false,
+                hotkey: Some("Control+Alt+3".into()),
+            },
+        );
+        cfg.displays.insert("DELL U2723QE".into(), p2);
+
+        let report = ctrl.probe_all(&cfg).unwrap();
+        assert_eq!(report.displays.len(), 2);
+
+        // Display 1 gets its own hotkey on port 15, not Display 2's
+        let d1 = &report.displays[0];
+        assert_eq!(d1.name, "P275MV PLUS");
+        assert_eq!(
+            d1.inputs.iter().find(|p| p.code == 15).and_then(|p| p.hotkey.as_deref()),
+            Some("Control+Alt+1")
+        );
+        assert_eq!(
+            d1.inputs.iter().find(|p| p.code == 17).and_then(|p| p.hotkey.as_deref()),
+            None
+        );
+
+        // Display 2 resolves model from capabilities and gets its own hotkey on port 17
+        let d2 = &report.displays[1];
+        assert_eq!(d2.name, "DELL U2723QE");
+        assert_eq!(
+            d2.inputs.iter().find(|p| p.code == 17).and_then(|p| p.hotkey.as_deref()),
+            Some("Control+Alt+3")
+        );
+        assert_eq!(
+            d2.inputs.iter().find(|p| p.code == 15).and_then(|p| p.hotkey.as_deref()),
+            None
+        );
+
+        // Switching Display 2 by its capabilities model name works even though raw OS name is "Generic PnP Monitor"
+        let sw2 = ctrl
+            .switch_input(Some("DELL U2723QE"), 17, &cfg, false)
+            .unwrap();
+        assert_eq!(sw2.display_id, "99AA11BB-DELL-U2723QE");
+        assert_eq!(sw2.display_name, "DELL U2723QE");
+        assert_eq!(sw2.target_code, 17);
+        assert_eq!(sw2.target_label, "PS5 HDMI");
+
+        // Display 1 remains untouched at input 15, Display 2 moved to 17
+        assert_eq!(ctrl.get_input(Some("1"), &cfg.display).unwrap().current, 15);
+        assert_eq!(ctrl.get_input(Some("2"), &cfg.display).unwrap().current, 17);
     }
 }

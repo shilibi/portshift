@@ -45,7 +45,7 @@ PortShift is a free, open-source cross-platform alternative to:
 - `portshift wol [MAC] [--broadcast <addr>]` — Send a 102-byte Wake-on-LAN UDP magic packet.
 - `portshift config [--peer] [--path]` — Print local config or auto-generated symmetric peer `config.toml`.
 
-## Release Artifacts (v0.1.0)
+## Release Artifacts (v0.2.0)
 
-- macOS Apple Silicon ARM64: `PortShift_0.1.0_aarch64.dmg` (~3.8 MB), `portshift-v0.1.0-macos-arm64.tar.gz` (~727 KB)
-- Windows x64: `PortShift_0.1.0_x64-setup.exe` (~2.3 MB), `PortShift_0.1.0_x64_en-US.msi` (~3.4 MB), `portshift-v0.1.0-windows-x64.zip` (~622 KB)
+- macOS Apple Silicon ARM64: `PortShift_0.2.0_aarch64.dmg` (~3.8 MB), `portshift-v0.2.0-macos-arm64.tar.gz` (~727 KB)
+- Windows x64: `PortShift_0.2.0_x64-setup.exe` (~2.3 MB), `PortShift_0.2.0_x64_en-US.msi` (~3.4 MB), `portshift-v0.2.0-windows-x64.zip` (~622 KB)

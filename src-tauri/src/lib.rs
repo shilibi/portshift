@@ -1,6 +1,7 @@
 mod commands;
 mod state;
 
+use std::collections::HashSet;
 use std::thread;
 use std::time::Duration;
 
@@ -83,6 +84,8 @@ pub fn sync_global_shortcuts(app: &AppHandle, config: &AppConfig) -> Result<(), 
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
 
+    let mut registered: HashSet<String> = HashSet::new();
+
     // Register primary symmetric blind-switch hotkey
     let primary = normalize_shortcut(&config.hotkey.switch_target);
     if !primary.is_empty() {
@@ -92,65 +95,109 @@ pub fn sync_global_shortcuts(app: &AppHandle, config: &AppConfig) -> Result<(), 
                 if event.state() == ShortcutState::Pressed {
                     let handle = app_handle.clone();
                     thread::spawn(move || {
-                        trigger_hotkey_switch(&handle, target_code, true);
+                        trigger_hotkey_switch(&handle, None, target_code, true);
                     });
                 }
             })
             .map_err(|e| format!("注册主快捷键 {primary} 失败: {e}"))?;
+            registered.insert(primary.to_ascii_lowercase());
         }
     }
 
-    // Register optional per-input direct hotkeys
-    for (code_str, raw_shortcut) in &config.hotkey.direct_hotkeys {
-        let Ok(code) = code_str.parse::<u16>() else {
-            continue;
-        };
-        let normalized = normalize_shortcut(raw_shortcut);
-        if normalized.is_empty() || normalized == primary {
+    // Register per-display direct input hotkeys (and legacy global direct_hotkeys fallback)
+    for binding in config.collect_direct_hotkeys() {
+        let normalized = normalize_shortcut(&binding.shortcut);
+        let dedup_key = normalized.to_ascii_lowercase();
+        if normalized.is_empty() || !registered.insert(dedup_key) {
+            if !normalized.is_empty() {
+                log::warn!(
+                    "跳过重复快捷键 {normalized} (display={:?}, code={})",
+                    binding.display_selector,
+                    binding.input_code
+                );
+            }
             continue;
         }
+
         let app_handle = app.clone();
+        let display_selector = binding.display_selector.clone();
+        let code = binding.input_code;
         if let Err(err) = gs.on_shortcut(normalized.as_str(), move |_app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
                 let handle = app_handle.clone();
+                let sel = display_selector.clone();
                 thread::spawn(move || {
-                    trigger_hotkey_switch(&handle, code, true);
+                    trigger_hotkey_switch(&handle, sel, code, true);
                 });
             }
         }) {
-            log::warn!("注册直达快捷键 {normalized} (code={code}) 失败: {err}");
+            log::warn!(
+                "注册直达快捷键 {normalized} (display={:?}, code={code}) 失败: {err}",
+                binding.display_selector
+            );
         }
     }
 
     Ok(())
 }
 
-fn trigger_hotkey_switch(app: &AppHandle, target_code: u16, trigger_wol: bool) {
+fn trigger_hotkey_switch(
+    app: &AppHandle,
+    display_selector: Option<String>,
+    target_code: u16,
+    trigger_wol: bool,
+) {
     let state = app.state::<AppState>();
     let config = state.config.lock().unwrap().clone();
 
+    // Fast-path: resolve cached display ID & friendly name if we already probed displays.
+    let (effective_selector, cached_display_name) = {
+        let cached = state.last_probe.lock().unwrap();
+        match (display_selector.as_deref(), cached.as_ref()) {
+            (Some(sel), Some(report)) => {
+                if let Some(found) = report.displays.iter().find(|d| {
+                    d.id.eq_ignore_ascii_case(sel) || d.name.eq_ignore_ascii_case(sel)
+                }) {
+                    (Some(found.id.clone()), Some(found.name.clone()))
+                } else {
+                    (display_selector.clone(), Some(sel.to_string()))
+                }
+            }
+            (Some(sel), None) => (display_selector.clone(), Some(sel.to_string())),
+            (None, _) => (None, None),
+        }
+    };
+
     if config.general.show_hud {
+        let info_title = match &cached_display_name {
+            Some(name) => format!("正在切换 {name} (0x{target_code:02X})..."),
+            None => format!("正在切换输入源 (0x{target_code:02X})..."),
+        };
         show_hud(
             app,
             &state,
-            format!("正在切换输入源 (0x{target_code:02X})..."),
+            info_title,
             "正在发送 DDC/CI 指令".to_string(),
             "info",
         );
     }
 
-    match state
-        .controller
-        .switch_input(None, target_code, &config, trigger_wol)
-    {
+    match state.controller.switch_input(
+        effective_selector.as_deref(),
+        target_code,
+        &config,
+        trigger_wol,
+    ) {
         Ok(res) => {
             if config.general.show_hud {
+                let display_label = cached_display_name.unwrap_or_else(|| res.display_name.clone());
                 show_hud(
                     app,
                     &state,
                     format!("已切往 {}", res.target_label),
                     format!(
-                        "VCP 0x60 → {} ({}){}",
+                        "{} · VCP 0x60 → {} ({}){}",
+                        display_label,
                         res.target_code,
                         res.target_hex,
                         if res.wol_sent { " · 已发送 WOL" } else { "" }

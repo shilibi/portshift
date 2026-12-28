@@ -11,6 +11,7 @@ import {
   Save,
   Send,
   RefreshCw,
+  AlertTriangle,
 } from "lucide-react";
 import { api } from "../lib/api";
 import {
@@ -22,6 +23,77 @@ import type { AppConfig, DisplayInfo, HudPayload, ProbeReport } from "../types/p
 import { HudBanner } from "./HudToast";
 
 type SettingsTab = "displays" | "hotkeys" | "ddc" | "wol" | "sync";
+
+type RecordingTarget =
+  | { kind: "primary" }
+  | {
+      kind: "port";
+      displayKey: string;
+      displayName: string;
+      code: number;
+      isPrimary: boolean;
+      fallbackLabel: string;
+      fallbackHidden: boolean;
+    };
+
+function hasDuplicateDisplayName(disp: DisplayInfo, allDisplays: DisplayInfo[]): boolean {
+  return allDisplays.filter((d) => d.name === disp.name).length > 1;
+}
+
+function getDisplayProfileKey(
+  disp: DisplayInfo,
+  allDisplays: DisplayInfo[],
+  cfg: AppConfig
+): string {
+  if (cfg.displays[disp.id]) return disp.id;
+  if (hasDuplicateDisplayName(disp, allDisplays)) return disp.id;
+  return disp.name;
+}
+
+function getPrimaryDisplayIndex(displays: DisplayInfo[], cfg: AppConfig): number {
+  const pref = cfg.display.model?.trim().toLowerCase();
+  if (pref) {
+    const matched = displays.findIndex(
+      (d) => d.id.toLowerCase() === pref || d.name.toLowerCase().includes(pref)
+    );
+    if (matched >= 0) return matched;
+  }
+  return 0;
+}
+
+function getPortCustom(
+  disp: DisplayInfo,
+  allDisplays: DisplayInfo[],
+  cfg: AppConfig,
+  code: number
+) {
+  const key = getDisplayProfileKey(disp, allDisplays, cfg);
+  return (
+    cfg.displays[key]?.ports[code] ??
+    cfg.displays[disp.id]?.ports[code] ??
+    cfg.displays[disp.name]?.ports[code]
+  );
+}
+
+function getEffectivePortHotkey(
+  disp: DisplayInfo,
+  isPrimary: boolean,
+  allDisplays: DisplayInfo[],
+  cfg: AppConfig,
+  code: number
+): string {
+  const perDisplay = getPortCustom(disp, allDisplays, cfg, code)?.hotkey?.trim();
+  if (perDisplay) return perDisplay;
+  if (isPrimary) {
+    const legacy = cfg.hotkey.direct_hotkeys[code]?.trim();
+    if (legacy) return legacy;
+  }
+  return "";
+}
+
+function normalizeShortcutKey(shortcut: string): string {
+  return shortcut.trim().toLowerCase();
+}
 
 interface SettingsViewProps {
   onOpenWizard: () => void;
@@ -36,7 +108,7 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
   const [importText, setImportText] = useState("");
   const [saving, setSaving] = useState(false);
   const [probing, setProbing] = useState(false);
-  const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const [recordingTarget, setRecordingTarget] = useState<RecordingTarget | null>(null);
   const [toast, setToast] = useState<HudPayload | null>(null);
 
   const showToast = useCallback((title: string, subtitle: string, kind = "success") => {
@@ -73,35 +145,94 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
 
   // Shortcut recording listener
   useEffect(() => {
-    if (!recordingKey) return;
+    if (!recordingTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
       if (e.key === "Escape") {
-        setRecordingKey(null);
+        setRecordingTarget(null);
         return;
       }
       const combo = keyboardEventToShortcut(e);
       if (!combo) return;
 
+      let conflictOwner: string | null = null;
       setConfig((prev) => {
         if (!prev) return prev;
         const next = structuredClone(prev);
-        if (recordingKey === "primary") {
+        const normCombo = normalizeShortcutKey(combo);
+        const displays = report?.displays ?? [];
+        const primaryIdx = getPrimaryDisplayIndex(displays, next);
+
+        // Detect conflicts against primary and other per-display port shortcuts
+        if (
+          recordingTarget.kind !== "primary" &&
+          next.hotkey.target_input !== null &&
+          normalizeShortcutKey(next.hotkey.switch_target) === normCombo
+        ) {
+          conflictOwner = "一键切往对端主机";
+        }
+        if (!conflictOwner) {
+          for (let i = 0; i < displays.length; i += 1) {
+            const d = displays[i];
+            const dKey = getDisplayProfileKey(d, displays, next);
+            for (const p of d.inputs) {
+              if (
+                recordingTarget.kind === "port" &&
+                recordingTarget.displayKey === dKey &&
+                recordingTarget.code === p.code
+              ) {
+                continue;
+              }
+              const existing = getEffectivePortHotkey(
+                d,
+                i === primaryIdx,
+                displays,
+                next,
+                p.code
+              );
+              if (existing && normalizeShortcutKey(existing) === normCombo) {
+                const label = getPortCustom(d, displays, next, p.code)?.label || p.label;
+                conflictOwner = `显示器 #${d.index} (${d.name}) · ${label}`;
+                break;
+              }
+            }
+            if (conflictOwner) break;
+          }
+        }
+
+        if (recordingTarget.kind === "primary") {
           next.hotkey.switch_target = combo;
-        } else if (recordingKey.startsWith("port:")) {
-          const code = Number(recordingKey.slice(5));
-          next.hotkey.direct_hotkeys[code] = combo;
+        } else {
+          const prof = next.displays[recordingTarget.displayKey] ?? { ports: {} };
+          const existing = prof.ports[recordingTarget.code] ?? {
+            label: recordingTarget.fallbackLabel,
+            hidden: recordingTarget.fallbackHidden,
+          };
+          prof.ports[recordingTarget.code] = { ...existing, hotkey: combo };
+          next.displays[recordingTarget.displayKey] = prof;
+          // Migrate legacy top-level direct_hotkeys entry for primary display to avoid duplicates
+          if (recordingTarget.isPrimary && next.hotkey.direct_hotkeys[recordingTarget.code]) {
+            delete next.hotkey.direct_hotkeys[recordingTarget.code];
+          }
         }
         return next;
       });
-      setRecordingKey(null);
-      showToast("已录制快捷键", combo, "info");
+      setRecordingTarget(null);
+      if (conflictOwner) {
+        showToast(
+          "快捷键存在冲突",
+          `${combo} 已绑定到 ${conflictOwner}，请更换或清除原绑定`,
+          "warning"
+        );
+      } else {
+        showToast("已录制快捷键", combo, "info");
+      }
     };
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [recordingKey, showToast]);
+  }, [recordingTarget, report, showToast]);
 
   const handleSave = async (overrideCfg?: AppConfig) => {
     const toSave = overrideCfg ?? config;
@@ -125,20 +256,45 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
     }
   };
 
-  const primaryDisplay: DisplayInfo | undefined = report?.displays[0];
+  const displaysList: DisplayInfo[] = report?.displays ?? [];
+  const primaryDisplayIdx = config ? getPrimaryDisplayIndex(displaysList, config) : 0;
+  const primaryDisplay: DisplayInfo | undefined = displaysList[primaryDisplayIdx] ?? displaysList[0];
 
   const updatePortSetting = (
-    displayName: string,
+    displayKey: string,
     code: number,
-    patch: { label?: string; hidden?: boolean }
+    patch: { label?: string; hidden?: boolean; hotkey?: string | null },
+    fallback?: { label: string; hidden: boolean }
   ) => {
     setConfig((prev) => {
       if (!prev) return prev;
       const next = structuredClone(prev);
-      const prof = next.displays[displayName] ?? { ports: {} };
-      const existing = prof.ports[code] ?? { label: `Input ${code}`, hidden: false };
-      prof.ports[code] = { ...existing, ...patch };
-      next.displays[displayName] = prof;
+      const prof = next.displays[displayKey] ?? { ports: {} };
+      const existing = prof.ports[code] ?? {
+        label: fallback?.label ?? `Input ${code}`,
+        hidden: fallback?.hidden ?? false,
+      };
+      const updated = { ...existing, ...patch };
+      if (!updated.hotkey) {
+        delete updated.hotkey;
+      }
+      prof.ports[code] = updated;
+      next.displays[displayKey] = prof;
+      return next;
+    });
+  };
+
+  const clearPortHotkey = (displayKey: string, code: number, isPrimary: boolean) => {
+    setConfig((prev) => {
+      if (!prev) return prev;
+      const next = structuredClone(prev);
+      const prof = next.displays[displayKey];
+      if (prof?.ports[code]) {
+        delete prof.ports[code].hotkey;
+      }
+      if (isPrimary && next.hotkey.direct_hotkeys[code]) {
+        delete next.hotkey.direct_hotkeys[code];
+      }
       return next;
     });
   };
@@ -196,7 +352,7 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
             ⇄
           </div>
           <span className="font-semibold">PortShift 设置</span>
-          <span className="text-[var(--muted-foreground)] font-mono">v0.1.0</span>
+          <span className="text-[var(--muted-foreground)] font-mono">v0.2.0</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -262,97 +418,113 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
               </div>
 
               {report && report.displays.length > 0 ? (
-                report.displays.map((disp) => (
-                  <div
-                    key={disp.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--card)] overflow-hidden"
-                  >
-                    <div className="px-4 py-2.5 bg-[var(--content)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        显示器 #{disp.index} · {disp.name}
-                      </span>
-                      <span className="font-mono text-[var(--muted-foreground)]">
-                        MCCS {disp.mccs_version ?? "未知"}
-                        {disp.input_cap_excerpt ? ` · ${disp.input_cap_excerpt}` : ""}
-                      </span>
-                    </div>
+                report.displays.map((disp, dispIdx) => {
+                  const profileKey = getDisplayProfileKey(disp, report.displays, config);
+                  const isPrimary = dispIdx === primaryDisplayIdx;
+                  const duplicateName = hasDuplicateDisplayName(disp, report.displays);
+                  return (
+                    <div
+                      key={disp.id}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--card)] overflow-hidden"
+                    >
+                      <div className="px-4 py-2.5 bg-[var(--content)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">
+                          显示器 #{disp.index} · {disp.name}
+                          {duplicateName ? ` (${disp.id})` : ""}
+                        </span>
+                        <span className="font-mono text-[var(--muted-foreground)]">
+                          MCCS {disp.mccs_version ?? "未知"}
+                          {disp.input_cap_excerpt ? ` · ${disp.input_cap_excerpt}` : ""}
+                        </span>
+                      </div>
 
-                    <div className="divide-y divide-[var(--card-border)]">
-                      {disp.inputs.map((port) => {
-                        const custom = config.displays[disp.name]?.ports[port.code];
-                        const labelVal = custom?.label ?? port.label;
-                        const hiddenVal = custom?.hidden ?? port.hidden;
-                        const isTarget = config.hotkey.target_input === port.code;
+                      <div className="divide-y divide-[var(--card-border)]">
+                        {disp.inputs.map((port) => {
+                          const custom = getPortCustom(disp, report.displays, config, port.code);
+                          const labelVal = custom?.label ?? port.label;
+                          const hiddenVal = custom?.hidden ?? port.hidden;
+                          const isTarget = isPrimary && config.hotkey.target_input === port.code;
 
-                        return (
-                          <div
-                            key={port.code}
-                            className="px-4 py-2.5 grid grid-cols-12 items-center gap-2"
-                          >
-                            <div className="col-span-2 font-mono text-[var(--muted-foreground)]">
-                              {port.code} ({port.hex})
-                            </div>
-                            <div className="col-span-5">
-                              <input
-                                type="text"
-                                value={labelVal}
-                                onChange={(e) =>
-                                  updatePortSetting(disp.name, port.code, {
-                                    label: e.target.value,
-                                  })
-                                }
-                                className="w-full px-2 py-1 rounded-md bg-[var(--content)] border border-[var(--border)] text-xs text-[var(--foreground)]"
-                              />
-                            </div>
-                            <div className="col-span-3 flex items-center gap-1.5">
-                              {port.is_current ? (
-                                <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--foreground)]">
-                                  本机接口
-                                </span>
-                              ) : (
-                                <button
-                                  onClick={() =>
-                                    setConfig((prev) =>
-                                      prev
-                                        ? {
-                                            ...prev,
-                                            hotkey: {
-                                              ...prev.hotkey,
-                                              target_input: port.code,
-                                            },
-                                          }
-                                        : prev
+                          return (
+                            <div
+                              key={port.code}
+                              className="px-4 py-2.5 grid grid-cols-12 items-center gap-2"
+                            >
+                              <div className="col-span-2 font-mono text-[var(--muted-foreground)]">
+                                {port.code} ({port.hex})
+                              </div>
+                              <div className="col-span-5">
+                                <input
+                                  type="text"
+                                  value={labelVal}
+                                  onChange={(e) =>
+                                    updatePortSetting(
+                                      profileKey,
+                                      port.code,
+                                      { label: e.target.value },
+                                      { label: port.label, hidden: port.hidden }
                                     )
                                   }
-                                  className={`px-2 py-0.5 rounded-full cursor-pointer transition ${
-                                    isTarget
-                                      ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                                      : "bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)] hover:border-[var(--primary)]"
-                                  }`}
-                                >
-                                  {isTarget ? "默认盲切目标" : "设为盲切目标"}
-                                </button>
-                              )}
+                                  className="w-full px-2 py-1 rounded-md bg-[var(--content)] border border-[var(--border)] text-xs text-[var(--foreground)]"
+                                />
+                              </div>
+                              <div className="col-span-3 flex items-center gap-1.5">
+                                {port.is_current ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--foreground)]">
+                                    本机接口
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() =>
+                                      setConfig((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              display: {
+                                                ...prev.display,
+                                                model: profileKey,
+                                              },
+                                              hotkey: {
+                                                ...prev.hotkey,
+                                                target_input: port.code,
+                                              },
+                                            }
+                                          : prev
+                                      )
+                                    }
+                                    className={`px-2 py-0.5 rounded-full cursor-pointer transition ${
+                                      isTarget
+                                        ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                                        : "bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)] hover:border-[var(--primary)]"
+                                    }`}
+                                  >
+                                    {isTarget ? "默认盲切目标" : "设为盲切目标"}
+                                  </button>
+                                )}
+                              </div>
+                              <label className="col-span-2 flex items-center justify-end gap-1.5 text-[var(--muted-foreground)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={!hiddenVal}
+                                  onChange={(e) =>
+                                    updatePortSetting(
+                                      profileKey,
+                                      port.code,
+                                      { hidden: !e.target.checked },
+                                      { label: port.label, hidden: port.hidden }
+                                    )
+                                  }
+                                  className="accent-[var(--primary)]"
+                                />
+                                <span>显示</span>
+                              </label>
                             </div>
-                            <label className="col-span-2 flex items-center justify-end gap-1.5 text-[var(--muted-foreground)] cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={!hiddenVal}
-                                onChange={(e) =>
-                                  updatePortSetting(disp.name, port.code, {
-                                    hidden: !e.target.checked,
-                                  })
-                                }
-                                className="accent-[var(--primary)]"
-                              />
-                              <span>显示</span>
-                            </label>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               ) : (
                 <div className="p-6 rounded-xl bg-[var(--content)] border border-[var(--border)] text-center text-[var(--muted-foreground)]">
                   未检测到支持 DDC/CI 的外接显示器，请确认连线后点击右上角“刷新硬件”。
@@ -362,21 +534,53 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
           )}
 
           {/* TAB 2: Global Hotkeys */}
-          {tab === "hotkeys" && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold">全局快捷键</h2>
-                <p className="text-[var(--muted-foreground)] mt-0.5">
-                  支持对称一键盲切与单接口直达，点击右侧快捷键即可重新录制。
-                </p>
-              </div>
+          {tab === "hotkeys" && (() => {
+            // Count occurrences of each normalized shortcut to flag conflicts inline
+            const shortcutCounts = new Map<string, number>();
+            const addShortcutCount = (raw: string) => {
+              const norm = normalizeShortcutKey(raw);
+              if (!norm) return;
+              shortcutCounts.set(norm, (shortcutCounts.get(norm) ?? 0) + 1);
+            };
+            if (config.hotkey.target_input !== null && config.hotkey.switch_target.trim()) {
+              addShortcutCount(config.hotkey.switch_target);
+            }
+            displaysList.forEach((disp, idx) => {
+              const isPrimary = idx === primaryDisplayIdx;
+              disp.inputs.forEach((port) => {
+                const hk = getEffectivePortHotkey(disp, isPrimary, displaysList, config, port.code);
+                if (hk) addShortcutCount(hk);
+              });
+            });
 
-              <div className="space-y-2.5">
+            const primaryConflict =
+              config.hotkey.target_input !== null &&
+              (shortcutCounts.get(normalizeShortcutKey(config.hotkey.switch_target)) ?? 0) > 1;
+
+            return (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">全局快捷键</h2>
+                  <p className="text-[var(--muted-foreground)] mt-0.5">
+                    支持对称一键盲切，以及按显示器为每个输入源绑定独立直达热键。点击右侧按钮即可录制，完成后请点击右上角“保存生效”。
+                  </p>
+                </div>
+
+                {/* Primary blind-switch shortcut */}
                 <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-semibold">一键切往对端主机（推荐）</div>
+                    <div className="font-semibold flex items-center gap-2">
+                      <span>一键切往对端主机（主快捷键）</span>
+                      {primaryConflict && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--warning)] font-normal">
+                          <AlertTriangle className="w-3 h-3" />
+                          快捷键冲突
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[var(--muted-foreground)] mt-0.5">
-                      当前本机触发时切往目标接口：
+                      {primaryDisplay ? `目标显示器：${primaryDisplay.name} · ` : ""}
+                      目标接口：
                       <span className="font-mono text-[var(--foreground)]">
                         {config.hotkey.target_input ?? "未设置"}
                       </span>
@@ -384,15 +588,17 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
                   </div>
                   <button
                     onClick={() =>
-                      setRecordingKey((k) => (k === "primary" ? null : "primary"))
+                      setRecordingTarget((cur) =>
+                        cur?.kind === "primary" ? null : { kind: "primary" }
+                      )
                     }
-                    className={`px-2.5 py-1 rounded-lg border cursor-pointer ${
-                      recordingKey === "primary"
+                    className={`px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 ${
+                      recordingTarget?.kind === "primary"
                         ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--primary)]"
                         : "border-transparent"
                     }`}
                   >
-                    {recordingKey === "primary" ? (
+                    {recordingTarget?.kind === "primary" ? (
                       "按下组合键…"
                     ) : (
                       <span className="keycap">
@@ -402,63 +608,138 @@ export function SettingsView({ onOpenWizard }: SettingsViewProps) {
                   </button>
                 </div>
 
-                {primaryDisplay?.inputs.map((port) => {
-                  const directKey = config.hotkey.direct_hotkeys[port.code] ?? "";
-                  const recId = `port:${port.code}`;
-                  return (
-                    <div
-                      key={port.code}
-                      className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <div className="font-semibold">
-                          直达接口 · {port.label} ({port.code})
+                {/* Per-display per-input direct hotkeys */}
+                {displaysList.length > 0 ? (
+                  displaysList.map((disp, dispIdx) => {
+                    const profileKey = getDisplayProfileKey(disp, displaysList, config);
+                    const isPrimary = dispIdx === primaryDisplayIdx;
+                    const duplicateName = hasDuplicateDisplayName(disp, displaysList);
+
+                    return (
+                      <div
+                        key={disp.id}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--card)] overflow-hidden"
+                      >
+                        <div className="px-4 py-2.5 bg-[var(--content)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">
+                            显示器 #{disp.index} · {disp.name}
+                            {duplicateName ? ` (${disp.id})` : ""}
+                          </span>
+                          <span className="text-[11px] text-[var(--muted-foreground)] font-mono">
+                            {disp.inputs.length} 个输入源
+                          </span>
                         </div>
-                        <div className="text-[var(--muted-foreground)] mt-0.5">
-                          可选单向直达热键（VCP 0x60 → {port.hex}）
+
+                        <div className="divide-y divide-[var(--card-border)]">
+                          {disp.inputs.map((port) => {
+                            const custom = getPortCustom(disp, displaysList, config, port.code);
+                            const labelVal = custom?.label || port.label;
+                            const directKey = getEffectivePortHotkey(
+                              disp,
+                              isPrimary,
+                              displaysList,
+                              config,
+                              port.code
+                            );
+                            const isRecordingThis =
+                              recordingTarget?.kind === "port" &&
+                              recordingTarget.displayKey === profileKey &&
+                              recordingTarget.code === port.code;
+                            const hasConflict =
+                              !!directKey &&
+                              (shortcutCounts.get(normalizeShortcutKey(directKey)) ?? 0) > 1;
+
+                            return (
+                              <div
+                                key={port.code}
+                                className="px-4 py-3 flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold flex items-center gap-2 flex-wrap">
+                                    <span>{labelVal}</span>
+                                    <span className="font-mono text-[11px] text-[var(--muted-foreground)] font-normal">
+                                      {port.code} ({port.hex})
+                                    </span>
+                                    {port.is_current && (
+                                      <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[var(--secondary)] text-[var(--foreground)] font-normal">
+                                        当前
+                                      </span>
+                                    )}
+                                    {hasConflict && (
+                                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--warning)] font-normal">
+                                        <AlertTriangle className="w-3 h-3" />
+                                        冲突
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[var(--muted-foreground)] mt-0.5">
+                                    直达该显示器此输入源（VCP 0x60 → {port.hex}）
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {directKey && (
+                                    <button
+                                      onClick={() =>
+                                        clearPortHotkey(profileKey, port.code, isPrimary)
+                                      }
+                                      className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer"
+                                    >
+                                      清除
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() =>
+                                      setRecordingTarget((cur) =>
+                                        cur?.kind === "port" &&
+                                        cur.displayKey === profileKey &&
+                                        cur.code === port.code
+                                          ? null
+                                          : {
+                                              kind: "port",
+                                              displayKey: profileKey,
+                                              displayName: disp.name,
+                                              code: port.code,
+                                              isPrimary,
+                                              fallbackLabel: port.label,
+                                              fallbackHidden: port.hidden,
+                                            }
+                                      )
+                                    }
+                                    className="cursor-pointer"
+                                  >
+                                    {isRecordingThis ? (
+                                      <span className="px-2 py-0.5 rounded bg-[var(--accent)] text-[var(--primary)] border border-[var(--primary)]">
+                                        按下组合键…
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className={`keycap ${
+                                          hasConflict ? "border-[var(--warning)] text-[var(--warning)]" : ""
+                                        }`}
+                                      >
+                                        {directKey
+                                          ? formatShortcutForOs(directKey, report?.os)
+                                          : "点击录制"}
+                                      </span>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {directKey && (
-                          <button
-                            onClick={() =>
-                              setConfig((prev) => {
-                                if (!prev) return prev;
-                                const next = structuredClone(prev);
-                                delete next.hotkey.direct_hotkeys[port.code];
-                                return next;
-                              })
-                            }
-                            className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer"
-                          >
-                            清除
-                          </button>
-                        )}
-                        <button
-                          onClick={() =>
-                            setRecordingKey((k) => (k === recId ? null : recId))
-                          }
-                          className="cursor-pointer"
-                        >
-                          {recordingKey === recId ? (
-                            <span className="px-2 py-0.5 rounded bg-[var(--accent)] text-[var(--primary)] border border-[var(--primary)]">
-                              按下组合键…
-                            </span>
-                          ) : (
-                            <span className="keycap">
-                              {directKey
-                                ? formatShortcutForOs(directKey, report?.os)
-                                : "点击录制"}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                ) : (
+                  <div className="p-6 rounded-xl bg-[var(--content)] border border-[var(--border)] text-center text-[var(--muted-foreground)]">
+                    未检测到外接显示器，请先连接显示器并点击右上角“刷新硬件”。
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB 3: DDC/CI Stability */}
           {tab === "ddc" && (

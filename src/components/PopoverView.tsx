@@ -74,7 +74,11 @@ export function PopoverView() {
     };
   }, [refresh]);
 
-  const activeDisplay: DisplayInfo | undefined = report?.displays[selectedDisplayIdx];
+  const safeDisplayIdx =
+    report && report.displays.length > 0
+      ? Math.min(selectedDisplayIdx, report.displays.length - 1)
+      : 0;
+  const activeDisplay: DisplayInfo | undefined = report?.displays[safeDisplayIdx];
   const mac = isMacOs(report?.os);
 
   const visibleInputs = activeDisplay
@@ -184,7 +188,7 @@ export function PopoverView() {
                     if (d.brightness) setBrightness(d.brightness.current);
                   }}
                   className={`text-[11px] px-2 py-1 rounded-md border transition cursor-pointer shrink-0 ${
-                    idx === selectedDisplayIdx
+                    idx === safeDisplayIdx
                       ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
                       : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)]"
                   }`}

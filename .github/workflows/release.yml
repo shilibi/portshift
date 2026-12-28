@@ -64,6 +64,7 @@ jobs:
             - 零查表自动探测显示器真实固件 VCP `0x60` 输入源列表与当前激活接口
             - macOS 原生 `IOAVService` (M1–M4) + Windows 原生 `Dxva2.dll` 跨平台 DDC/CI 驱动
             - 托盘快速切换弹窗、3 步首次探测向导、全局对称一键盲切热键与 HUD 提示
+            - 多显示器 × 每输入源独立直达快捷键（自动区分同型号多屏并支持快捷键冲突提示）
             - 自动重试与 `read_wait_ms` 调节、Wake-on-LAN 唤醒联动、对端 `config.toml` 一键导出
         run: |
           TAG="${GITHUB_REF_NAME}"
